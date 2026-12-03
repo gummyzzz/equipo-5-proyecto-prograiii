@@ -73,3 +73,11 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
 - `observarPlanes()`: `combine` de planes, hábitos y pasos; agrupa con `groupBy` y arma los modelos.
 - `sembrarSiVacio()`: si `contarPlanes() == 0`, guarda `DatosHabitos.planes` (planes → hábitos con `mapNotNull` → pasos, por las claves foráneas).
 - `cambiarActivo()` y `agregarDesdeRecomendacion()` (HabitoRutina, categoría "Recomendación", diario 09:00, desde hoy, id = `System.currentTimeMillis()`).
+
+**Bloque E:** MVVM en la pantalla Plan
+- `ui/habitos/PlanUiState.kt`: planes, personaSeleccionada, recomendaciones, cargando, error y mostrarInactivos; `planSeleccionado` y `habitosVisibles(hoy)`.
+- `ui/habitos/PlanViewModel.kt`: recibe las interfaces por constructor (no es AndroidViewModel); `uiState` con `combine` + `stateIn(WhileSubscribed(5_000))`; `init` siembra y actualiza recomendaciones; `seleccionarPersona`, `cambiarMostrarInactivos`, `alternarActivo`, `agregarDesdeRecomendacion`, `actualizarRecomendaciones` (ignora llamadas dobles). `Factory` con `viewModelFactory { initializer { … } }`.
+- `PlanScreen(modifier, viewModel = viewModel(factory = PlanViewModel.Factory))`: misma llamada desde MainActivity. Lee el estado con `collectAsStateWithLifecycle` y delega en `PlanContenido` (sin ViewModel, con `@Preview`).
+- Pestañas "Mis hábitos" / "Recomendaciones" con `PrimaryTabRow` (`TabRow` está obsoleto).
+- `HabitoComponentes.kt`: `InterruptorActivo` (toda la fila es tocable, mín. 48 dp, el texto dice "Activo"/"Desactivado" para no depender del color), chip "Mostrar inactivos", `RecomendacionCard` ("Agregar a mi plan" / "Ya está en el plan"), `EstadoCargando`, `EstadoError` (Reintentar) y `EstadoVacio`, con vistas previas.
+- Aviso en la pestaña: las recomendaciones son información general y no reemplazan las indicaciones del médico.

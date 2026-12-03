@@ -4,37 +4,52 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.equipo5cuidados.data.DatosHabitos
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoMedicion
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.PlanCuidado
+import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
+import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
 
-//** Fila de chips para elegir de quién se ve el plan (un chip por cada plan). */
+/** Fila de chips para elegir de quién se ve el plan (un chip por cada plan). */
 @Composable
 fun SelectorPersona(
     planes: List<PlanCuidado>,
-    seleccionadaId: Long,
+    seleccionadaId: Long?,
     onSeleccionar: (Long) -> Unit
 ) {
     Row(
@@ -51,11 +66,16 @@ fun SelectorPersona(
     }
 }
 
-/** Fila de chips para filtrar por tipo de hábito. null = todos. */
+/**
+ * Fila de chips para filtrar por tipo de hábito (null = todos) y un chip
+ * "Mostrar inactivos" para ver también los hábitos desactivados.
+ */
 @Composable
 fun FiltroTipo(
     seleccionado: TipoHabito?,
-    onSeleccionar: (TipoHabito?) -> Unit
+    onSeleccionar: (TipoHabito?) -> Unit,
+    mostrarInactivos: Boolean = false,
+    onCambiarMostrarInactivos: (Boolean) -> Unit = {}
 ) {
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -70,15 +90,22 @@ fun FiltroTipo(
                 label = { Text(nombreTipo(tipo)) }
             )
         }
+        FilterChip(
+            selected = mostrarInactivos,
+            onClick = { onCambiarMostrarInactivos(!mostrarInactivos) },
+            label = { Text("Mostrar inactivos") }
+        )
     }
 }
 
 /**
  * Tarjeta de un hábito. Al tocarla se despliegan los detalles.
  * El `when` muestra un detalle distinto según la subclase (polimorfismo en la interfaz).
+ *
+ * @param onAlternarActivo se llama al tocar el interruptor "Activo".
  */
 @Composable
-fun HabitoCard(habito: Habito) {
+fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}) {
     var expandida by rememberSaveable(habito.id) { mutableStateOf(false) }
 
     Card(
@@ -107,6 +134,8 @@ fun HabitoCard(habito: Habito) {
             }
             if (resumen.isNotEmpty()) Text(resumen, style = MaterialTheme.typography.bodySmall)
 
+            InterruptorActivo(activo = habito.activo, onAlternar = onAlternarActivo)
+
             AnimatedVisibility(visible = expandida) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -127,10 +156,129 @@ fun HabitoCard(habito: Habito) {
     }
 }
 
+/**
+ * Interruptor para activar o desactivar un hábito.
+ * Toda la fila se puede tocar (objetivo grande, mínimo 48 dp) y el texto dice el estado,
+ * para no depender solo del color.
+ */
+@Composable
+fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = activo, role = Role.Switch, onValueChange = { onAlternar() }),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (activo) "Activo" else "Desactivado",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        // onCheckedChange = null: el clic lo maneja la fila completa.
+        Switch(checked = activo, onCheckedChange = null)
+    }
+}
+
+/**
+ * Tarjeta de una recomendación de MyHealthfinder con su botón "Agregar a mi plan".
+ *
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
+ */
+@Composable
+fun RecomendacionCard(
+    recomendacion: Recomendacion,
+    yaAgregada: Boolean,
+    onAgregar: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(recomendacion.titulo, style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = onAgregar,
+                enabled = !yaAgregada,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(if (yaAgregada) "Ya está en el plan" else "Agregar a mi plan")
+            }
+        }
+    }
+}
+
+/** Indicador de carga con un texto que explica qué se está haciendo. */
+@Composable
+fun EstadoCargando(texto: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CircularProgressIndicator()
+        Text(texto, textAlign = TextAlign.Center)
+    }
+}
+
+/** Mensaje de error con un botón "Reintentar". */
+@Composable
+fun EstadoError(mensaje: String, onReintentar: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            mensaje,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center
+        )
+        OutlinedButton(onClick = onReintentar, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Reintentar")
+        }
+    }
+}
+
+/** Mensaje centrado para cuando no hay nada que mostrar. */
+@Composable
+fun EstadoVacio(texto: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(texto, textAlign = TextAlign.Center)
+    }
+}
+
 /** Nombre legible de cada tipo. */
 fun nombreTipo(tipo: TipoHabito): String = when (tipo) {
     TipoHabito.MEDICAMENTO -> "Medicamento"
     TipoHabito.RUTINA -> "Rutina"
     TipoHabito.MEDICION -> "Medición"
     TipoHabito.SEGUIMIENTO -> "Seguimiento"
+}
+
+// ---------- Vistas previas ----------
+
+@Preview(showBackground = true)
+@Composable
+private fun HabitoCardPreview() {
+    Equipo5cuidadosTheme { HabitoCard(DatosHabitos.planes.first().habitos[1]) }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun RecomendacionCardPreview() {
+    Equipo5cuidadosTheme {
+        RecomendacionCard(Recomendacion("25", "Mantenga su corazón sano"), yaAgregada = false, onAgregar = {})
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EstadoErrorPreview() {
+    Equipo5cuidadosTheme {
+        EstadoError("Sin conexión. Revisa tu internet e inténtalo de nuevo.", onReintentar = {})
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EstadoCargandoPreview() {
+    Equipo5cuidadosTheme { EstadoCargando("Buscando recomendaciones…") }
 }
