@@ -110,6 +110,13 @@ class PlanViewModel(
         }
     }
 
+    /** Borra el hábito [habitoId] (la pantalla ya pidió confirmación). */
+    fun eliminarHabito(habitoId: Long) {
+        viewModelScope.launch {
+            habitosRepositorio.eliminarHabito(habitoId)
+        }
+    }
+
     /**
      * Descarga las recomendaciones de la API y actualiza la caché.
      * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).

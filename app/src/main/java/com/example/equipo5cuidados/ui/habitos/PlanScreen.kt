@@ -73,6 +73,7 @@ fun PlanScreen(
         onSeleccionarPersona = viewModel::seleccionarPersona,
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
+        onEliminarHabito = viewModel::eliminarHabito,
         onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
         onReintentar = viewModel::actualizarRecomendaciones,
         modifier = modifier
@@ -91,6 +92,7 @@ fun PlanContenido(
     onSeleccionarPersona: (Long) -> Unit,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
+    onEliminarHabito: (Long) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier
@@ -134,7 +136,7 @@ fun PlanContenido(
             }
 
             if (pestana == 0) {
-                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo)
+                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
             } else {
                 PestanaRecomendaciones(estado, onAgregarRecomendacion, onReintentar)
             }
@@ -142,16 +144,33 @@ fun PlanContenido(
     }
 }
 
-/** Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado. */
+/**
+ * Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado.
+ * `idAEliminar` guarda qué hábito espera confirmación; si es null, el diálogo no se muestra.
+ */
 @Composable
 fun PestanaHabitos(
     estado: PlanUiState,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
-    onAlternarActivo: (Habito) -> Unit
+    onAlternarActivo: (Habito) -> Unit,
+    onEliminarHabito: (Long) -> Unit
 ) {
     var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
+    var idAEliminar by rememberSaveable { mutableStateOf<Long?>(null) }
     val habitos = estado.habitosVisibles(LocalDate.now())
         .filter { filtro == null || it.tipo() == filtro }
+
+    val aEliminar = estado.planSeleccionado?.habitos?.firstOrNull { it.id == idAEliminar }
+    if (aEliminar != null) {
+        ConfirmarEliminacionDialog(
+            titulo = aEliminar.titulo,
+            onConfirmar = {
+                onEliminarHabito(aEliminar.id)
+                idAEliminar = null
+            },
+            onCancelar = { idAEliminar = null }
+        )
+    }
 
     FiltroTipo(
         seleccionado = filtro,
@@ -168,7 +187,11 @@ fun PestanaHabitos(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(habitos, key = { it.id }) { habito ->
-                HabitoCard(habito, onAlternarActivo = { onAlternarActivo(habito) })
+                HabitoCard(
+                    habito,
+                    onAlternarActivo = { onAlternarActivo(habito) },
+                    onEliminar = { idAEliminar = habito.id }
+                )
             }
         }
     }
@@ -230,6 +253,7 @@ private fun PlanContenidoPreview() {
             onSeleccionarPersona = {},
             onCambiarMostrarInactivos = {},
             onAlternarActivo = {},
+            onEliminarHabito = {},
             onAgregarRecomendacion = {},
             onReintentar = {}
         )

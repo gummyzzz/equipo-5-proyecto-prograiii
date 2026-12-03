@@ -36,4 +36,7 @@ interface HabitosRepository {
      * Los medicamentos (área 3) no se guardan aquí y se ignoran.
      */
     suspend fun agregarHabito(planId: Long, habito: Habito)
+
+    /** Borra el hábito [habitoId] y, si es una rutina, también sus pasos. */
+    suspend fun eliminarHabito(habitoId: Long)
 }

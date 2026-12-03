@@ -92,4 +92,9 @@ class HabitosRepositoryImpl(
         habitoDao.insertarHabitos(listOf(entidad))
         if (habito is HabitoRutina) habitoDao.insertarPasos(habito.pasosAEntidades())
     }
+
+    /** Borra solo la fila del hábito: los pasos se van por el CASCADE de la clave foránea. */
+    override suspend fun eliminarHabito(habitoId: Long) {
+        habitoDao.eliminarHabito(habitoId)
+    }
 }

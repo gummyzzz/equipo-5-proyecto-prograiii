@@ -39,4 +39,11 @@ interface HabitoDao {
     /** Activa o desactiva un hábito sin tocar el resto de sus datos. */
     @Query("UPDATE habitos SET activo = :activo WHERE id = :id")
     suspend fun cambiarActivo(id: Long, activo: Boolean)
+
+    /**
+     * Borra el hábito [id]. Sus pasos en `pasos_rutina` se borran solos por la clave
+     * foránea con `onDelete = CASCADE` (Room activa las claves foráneas al abrir la base).
+     */
+    @Query("DELETE FROM habitos WHERE id = :id")
+    suspend fun eliminarHabito(id: Long)
 }
