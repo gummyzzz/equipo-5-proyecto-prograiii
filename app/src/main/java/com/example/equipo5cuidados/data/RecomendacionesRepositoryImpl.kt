@@ -2,6 +2,7 @@ package com.example.equipo5cuidados.data
 
 import com.example.equipo5cuidados.data.local.dao.RecomendacionDao
 import com.example.equipo5cuidados.data.remote.MyHealthfinderApiService
+import com.example.equipo5cuidados.model.DetalleRecomendacion
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
 import com.example.equipo5cuidados.util.llamarApi
@@ -43,6 +44,25 @@ class RecomendacionesRepositoryImpl(
                         dao.reemplazarTodas(temas)
                         Resultado.Exito(temas.size)
                     }
+                }
+            }
+        }
+
+    /**
+     * Llama a `topicsearch.json` y convierte el primer tema con [aDetalle].
+     * Si la API no trae el tema ("Total": 0, sin "Resources"), devuelve un error.
+     */
+    override suspend fun obtenerDetalle(id: String): Resultado<DetalleRecomendacion> =
+        when (val respuesta = llamarApi { api.obtenerDetalleTema(id) }) {
+            is Resultado.Error -> respuesta
+            is Resultado.Exito -> {
+                val resultado = respuesta.datos.result
+                val detalle = resultado?.resources?.resource?.firstOrNull()?.aDetalle(id)
+                when {
+                    resultado?.error.equals("True", ignoreCase = true) ->
+                        Resultado.Error("MyHealthfinder informó un error. Inténtalo más tarde.")
+                    detalle == null -> Resultado.Error("No se encontró el detalle de esta recomendación.")
+                    else -> Resultado.Exito(detalle)
                 }
             }
         }

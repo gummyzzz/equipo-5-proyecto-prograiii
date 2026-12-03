@@ -1,5 +1,6 @@
 package com.example.equipo5cuidados.data.remote
 
+import com.example.equipo5cuidados.data.remote.dto.DetalleTemaResponseDto
 import com.example.equipo5cuidados.data.remote.dto.TemasResponseDto
 import retrofit2.http.GET
 import retrofit2.http.Query
@@ -23,4 +24,16 @@ interface MyHealthfinderApiService {
         @Query("Type") tipo: String = "topic",
         @Query("Lang") idioma: String = "es"
     ): TemasResponseDto
+
+    /**
+     * Detalle de un tema: título y secciones (el contenido viene en HTML).
+     *
+     * @param idTema id del tema, por ejemplo "25".
+     * @param idioma "es" = español.
+     */
+    @GET("topicsearch.json")
+    suspend fun obtenerDetalleTema(
+        @Query("TopicId") idTema: String,
+        @Query("Lang") idioma: String = "es"
+    ): DetalleTemaResponseDto
 }

@@ -1,5 +1,6 @@
 package com.example.equipo5cuidados.data
 
+import com.example.equipo5cuidados.model.DetalleRecomendacion
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.flow.Flow
@@ -22,4 +23,10 @@ interface RecomendacionesRepository {
      *   (en ese caso la caché anterior se conserva).
      */
     suspend fun actualizar(): Resultado<Int>
+
+    /**
+     * Pide a la API el detalle del tema [id] (título y secciones en texto simple).
+     * Solo funciona con internet: el detalle NO se guarda en Room.
+     */
+    suspend fun obtenerDetalle(id: String): Resultado<DetalleRecomendacion>
 }

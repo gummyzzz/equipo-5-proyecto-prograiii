@@ -40,8 +40,10 @@ import java.time.LocalDate
  * Obtiene el [PlanViewModel] con su Factory, lee el `uiState` y se lo pasa a [PlanContenido].
  * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
  *
- * Navegación interna con una variable de estado (`mostrandoFormulario`):
- * lista ↔ formulario "Nuevo hábito". El botón Atrás del teléfono cierra el formulario.
+ * Navegación interna con estado (sin librería de navegación):
+ * - `mostrandoFormulario`: lista ↔ formulario "Nuevo hábito";
+ * - `detalle` (del ViewModel): lista ↔ detalle de una recomendación.
+ * El botón Atrás del teléfono cierra el formulario o el detalle.
  */
 @Composable
 fun PlanScreen(
@@ -50,8 +52,24 @@ fun PlanScreen(
 ) {
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
+    val detalle by viewModel.detalle.collectAsStateWithLifecycle()
     var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
     val plan = estado.planSeleccionado
+
+    val detalleAbierto = detalle
+    if (detalleAbierto != null) {
+        BackHandler { viewModel.cerrarDetalle() }
+        val recomendacion = detalleAbierto.recomendacion
+        DetalleRecomendacionScreen(
+            estado = detalleAbierto,
+            yaAgregada = plan?.habitos.orEmpty().any { it.titulo == recomendacion.titulo },
+            onAgregar = { viewModel.agregarDesdeRecomendacion(recomendacion) },
+            onReintentar = viewModel::reintentarDetalle,
+            onVolver = viewModel::cerrarDetalle,
+            modifier = modifier
+        )
+        return
+    }
 
     if (mostrandoFormulario && plan != null) {
         BackHandler { mostrandoFormulario = false }
@@ -75,6 +93,7 @@ fun PlanScreen(
         onAlternarActivo = viewModel::alternarActivo,
         onEliminarHabito = viewModel::eliminarHabito,
         onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
+        onAbrirRecomendacion = viewModel::abrirDetalle,
         onReintentar = viewModel::actualizarRecomendaciones,
         modifier = modifier
     )
@@ -94,6 +113,7 @@ fun PlanContenido(
     onAlternarActivo: (Habito) -> Unit,
     onEliminarHabito: (Long) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
+    onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -138,7 +158,7 @@ fun PlanContenido(
             if (pestana == 0) {
                 PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
             } else {
-                PestanaRecomendaciones(estado, onAgregarRecomendacion, onReintentar)
+                PestanaRecomendaciones(estado, onAgregarRecomendacion, onAbrirRecomendacion, onReintentar)
             }
         }
     }
@@ -206,6 +226,7 @@ fun PestanaHabitos(
 fun PestanaRecomendaciones(
     estado: PlanUiState,
     onAgregar: (Recomendacion) -> Unit,
+    onAbrir: (Recomendacion) -> Unit,
     onReintentar: () -> Unit
 ) {
     val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
@@ -232,7 +253,8 @@ fun PestanaRecomendaciones(
                 RecomendacionCard(
                     recomendacion = recomendacion,
                     yaAgregada = recomendacion.titulo in titulosEnPlan,
-                    onAgregar = { onAgregar(recomendacion) }
+                    onAgregar = { onAgregar(recomendacion) },
+                    onAbrir = { onAbrir(recomendacion) }
                 )
             }
         }
@@ -255,6 +277,7 @@ private fun PlanContenidoPreview() {
             onAlternarActivo = {},
             onEliminarHabito = {},
             onAgregarRecomendacion = {},
+            onAbrirRecomendacion = {},
             onReintentar = {}
         )
     }

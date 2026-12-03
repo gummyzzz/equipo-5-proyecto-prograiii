@@ -4,7 +4,9 @@ import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
 import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
+import com.example.equipo5cuidados.data.remote.dto.RecursoDto
 import com.example.equipo5cuidados.data.remote.dto.TemaDto
+import com.example.equipo5cuidados.model.DetalleRecomendacion
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Frecuencia
 import com.example.equipo5cuidados.model.Habito
@@ -16,6 +18,8 @@ import com.example.equipo5cuidados.model.PasoRutina
 import com.example.equipo5cuidados.model.PlanCuidado
 import com.example.equipo5cuidados.model.Programacion
 import com.example.equipo5cuidados.model.Recomendacion
+import com.example.equipo5cuidados.model.SeccionRecomendacion
+import com.example.equipo5cuidados.util.quitarEtiquetasHtml
 import com.example.equipo5cuidados.model.TipoHabito
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -176,6 +180,23 @@ fun TemaDto.aEntidad(): RecomendacionEntity? {
 
 /** Convierte una fila de `recomendaciones_cache` en una [Recomendacion]. */
 fun RecomendacionEntity.aModelo(): Recomendacion = Recomendacion(id = id, titulo = titulo)
+
+/**
+ * Convierte el tema que trae `topicsearch.json` en un [DetalleRecomendacion] con texto simple.
+ * Las secciones sin texto se descartan. Devuelve null si al tema le falta el título.
+ *
+ * @param idPedido id con el que se pidió (por si la API no lo repite).
+ */
+fun RecursoDto.aDetalle(idPedido: String): DetalleRecomendacion? {
+    val tituloTema = title?.trim().orEmpty()
+    if (tituloTema.isEmpty()) return null
+    val secciones = sections?.section.orEmpty().mapNotNull { seccion ->
+        val texto = quitarEtiquetasHtml(seccion.content.orEmpty())
+        if (texto.isEmpty()) null
+        else SeccionRecomendacion(titulo = seccion.title?.trim().orEmpty(), texto = texto)
+    }
+    return DetalleRecomendacion(id = id?.trim() ?: idPedido, titulo = tituloTema, secciones = secciones)
+}
 
 /** Reconstruye la [Programacion] a partir de las columnas de texto de la fila. */
 private fun HabitoEntity.aProgramacion(): Programacion = Programacion(

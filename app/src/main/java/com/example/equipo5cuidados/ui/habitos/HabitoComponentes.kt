@@ -216,6 +216,7 @@ fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancel
 
 /**
  * Tarjeta de una recomendación de MyHealthfinder con su botón "Agregar a mi plan".
+ * Al tocar la tarjeta o "Leer más" se abre el detalle ([onAbrir]).
  *
  * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
  */
@@ -223,11 +224,15 @@ fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancel
 fun RecomendacionCard(
     recomendacion: Recomendacion,
     yaAgregada: Boolean,
-    onAgregar: () -> Unit
+    onAgregar: () -> Unit,
+    onAbrir: () -> Unit = {}
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(recomendacion.titulo, style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Leer más")
+            }
             Button(
                 onClick = onAgregar,
                 enabled = !yaAgregada,
