@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -42,12 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.equipo5cuidados.R
 import com.example.equipo5cuidados.data.DatosHabitos
+import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoMedicion
 import com.example.equipo5cuidados.model.HabitoRutina
@@ -106,26 +109,34 @@ fun FiltroTipo(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FilterChip(selected = seleccionado == null, onClick = { onSeleccionar(null) }, label = { Text("Todos") })
+        FilterChip(
+            selected = seleccionado == null,
+            onClick = { onSeleccionar(null) },
+            label = { Text("Todos") },
+            modifier = Modifier.heightIn(min = 48.dp)
+        )
         // Medicamentos tienen su propia pestaña, por eso no se filtran aquí.
         listOf(TipoHabito.RUTINA, TipoHabito.MEDICION, TipoHabito.SEGUIMIENTO).forEach { tipo ->
             FilterChip(
                 selected = seleccionado == tipo,
                 onClick = { onSeleccionar(tipo) },
-                label = { Text(nombreTipo(tipo)) }
+                label = { Text(nombreTipo(tipo)) },
+                modifier = Modifier.heightIn(min = 48.dp)
             )
         }
         FilterChip(
             selected = mostrarInactivos,
             onClick = { onCambiarMostrarInactivos(!mostrarInactivos) },
-            label = { Text("Mostrar inactivos") }
+            label = { Text("Mostrar inactivos") },
+            modifier = Modifier.heightIn(min = 48.dp)
         )
     }
 }
 
 /**
- * Tarjeta de un hábito. Al tocarla se despliegan los detalles.
- * El `when` muestra un detalle distinto según la subclase (polimorfismo en la interfaz).
+ * Tarjeta de un hábito. Muestra el tipo junto al título (sin apariencia de botón para no
+ * confundirlo con una acción), una línea divisoria y debajo el horario, resumen e interruptor.
+ * Al tocarla se despliegan los detalles.
  *
  * @param onAlternarActivo se llama al tocar el interruptor "Activo".
  * @param onEliminar se llama al tocar "Eliminar hábito" (está en el detalle desplegado,
@@ -134,32 +145,72 @@ fun FiltroTipo(
 @Composable
 fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: () -> Unit = {}) {
     var expandida by rememberSaveable(habito.id) { mutableStateOf(false) }
+    val coloresTarjeta = if (habito.activo) {
+        CardDefaults.cardColors()
+    } else {
+        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+    }
 
     Card(
+        colors = coloresTarjeta,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expandida = !expandida }
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    habito.titulo,
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            append(habito.titulo)
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Normal
+                            )
+                        ) {
+                            append(" · ${nombreTipo(habito.tipo())}")
+                        }
+                    },
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                AssistChip(onClick = {}, label = { Text(nombreTipo(habito.tipo())) })
+                Text(
+                    text = if (expandida) "Ocultar ▴" else "Ver detalles ▾",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
+
+            HorizontalDivider()
+
             Text(habito.programacion.descripcion(), style = MaterialTheme.typography.bodyMedium)
 
-            // Resumen corto según el tipo
-            val resumen = when (habito) {
-                is HabitoRutina -> "${habito.categoria} · ${habito.pasos.size} pasos"
-                is HabitoMedicion -> "${habito.tipoMedicion} en ${habito.unidad}"
-                is HabitoSeguimiento -> habito.pregunta
-                else -> "" // HabitoMedicamento se muestra en la pestaña Medicamentos
+            // Resumen corto según el tipo con clara separación para mediciones (registro manual)
+            when (habito) {
+                is HabitoRutina -> {
+                    val resumen = "${habito.categoria} · ${habito.pasos.size} pasos"
+                    if (resumen.isNotEmpty()) Text(resumen, style = MaterialTheme.typography.bodySmall)
+                }
+                is HabitoMedicion -> {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "Registro manual: ${habito.tipoMedicion} (${habito.unidad})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                is HabitoSeguimiento -> {
+                    if (habito.pregunta.isNotEmpty()) Text(habito.pregunta, style = MaterialTheme.typography.bodySmall)
+                }
+                else -> {}
             }
-            if (resumen.isNotEmpty()) Text(resumen, style = MaterialTheme.typography.bodySmall)
 
             InterruptorActivo(activo = habito.activo, onAlternar = onAlternarActivo)
 
@@ -172,9 +223,19 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
                             Text("${paso.orden}. ${paso.instruccion}")
                         }
                         is HabitoMedicion -> Text(
-                            "Valores aceptados: ${habito.minimoValido} a ${habito.maximoValido} ${habito.unidad}"
+                            "Valores aceptados: ${formatearNumero(habito.minimoValido)} a " +
+                                "${formatearNumero(habito.maximoValido)} ${habito.unidad}"
                         )
-                        is HabitoSeguimiento -> Text("Se responde con: ${habito.formato.name.lowercase()}")
+                        is HabitoSeguimiento -> {
+                            val formatoTexto = when (habito.formato) {
+                                FormatoEntrada.ESCALA ->
+                                    "Escala (${habito.escalaMin ?: 0} a ${habito.escalaMax ?: 10})"
+                                FormatoEntrada.SI_NO -> "Sí / No"
+                                FormatoEntrada.NUMERO -> "Número"
+                                FormatoEntrada.TEXTO -> "Texto"
+                            }
+                            Text("Se responde con: $formatoTexto")
+                        }
                         else -> {}
                     }
                     OutlinedButton(
@@ -187,6 +248,10 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
         }
     }
 }
+
+/** Formatea un número quitando `.0` cuando es entero (ej. 60.0 -> "60", 37.5 -> "37.5"). */
+private fun formatearNumero(valor: Double): String =
+    if (valor % 1.0 == 0.0) valor.toLong().toString() else valor.toString()
 
 /**
  * Interruptor para activar o desactivar un hábito.
@@ -232,6 +297,30 @@ fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancel
         },
         dismissButton = {
             TextButton(onClick = onCancelar) { Text("Cancelar") }
+        }
+    )
+}
+
+/**
+ * Diálogo de ayuda que explica cómo funciona la pantalla Plan y la diferencia con Hoy.
+ */
+@Composable
+fun AyudaPlanDialog(onCerrar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("¿Cómo funciona Plan?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("• Aquí organizas los hábitos de cada persona cuidada (rutinas, mediciones y seguimientos).")
+                Text("• Los hábitos de tipo Medición son para registrar manualmente valores obtenidos con tus propios instrumentos (como tensiómetro o termómetro); la app no realiza mediciones automáticas.")
+                Text("• El icono de información arriba a la derecha te permite abrir esta guía en cualquier momento.")
+                Text("• Para anotar valores diarios (como la presión o el ánimo), usa la pestaña Hoy.")
+                Text("• Toca cualquier tarjeta para ver sus detalles o eliminarla, y usa «Activo» para pausar un hábito sin borrarlo.")
+                Text("• En Recomendaciones puedes buscar temas sin internet, guardarlos para después y agregarlos al plan.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCerrar) { Text("Entendido") }
         }
     )
 }
@@ -622,4 +711,10 @@ private fun RecomendacionDelDiaCardPreview() {
             onAlternarGuardada = {}
         )
     }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun AyudaPlanDialogPreview() {
+    Equipo5cuidadosTheme { AyudaPlanDialog(onCerrar = {}) }
 }
