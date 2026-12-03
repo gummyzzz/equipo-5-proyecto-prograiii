@@ -40,7 +40,9 @@ fun DetalleRecomendacionScreen(
     onAgregar: () -> Unit,
     onReintentar: () -> Unit,
     onVolver: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    guardada: Boolean = false,
+    onAlternarGuardada: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier,
@@ -50,6 +52,14 @@ fun DetalleRecomendacionScreen(
                 navigationIcon = {
                     TextButton(onClick = onVolver, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("‹ Volver")
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = onAlternarGuardada,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(if (guardada) "★ Guardada" else "☆ Guardar")
                     }
                 }
             )

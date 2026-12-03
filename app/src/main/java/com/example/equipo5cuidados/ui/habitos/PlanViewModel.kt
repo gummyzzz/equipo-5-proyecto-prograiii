@@ -12,6 +12,7 @@ import com.example.equipo5cuidados.data.HabitosRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
+import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.Habito
@@ -20,13 +21,14 @@ import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /**
  * ViewModel de la pantalla Plan (área 2), patrón MVVM.
@@ -37,9 +39,9 @@ import kotlinx.coroutines.launch
  *
  * Flujo de datos:
  * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
- * - DataStore (persona seleccionada, mostrar inactivos) → [uiState] → pantalla.
- * - La pantalla llama a las funciones públicas; estas escriben en Room y Room avisa
- *   del cambio por su Flow. Por eso no hay que actualizar la lista "a mano".
+ * - DataStore (persona seleccionada, mostrar inactivos, hitos y lectura) → [uiState] → pantalla.
+ * - La pantalla llama a las funciones públicas; estas escriben en Room o DataStore y los Flows
+ *   avisan del cambio automáticamente.
  */
 class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
@@ -47,6 +49,13 @@ class PlanViewModel(
     private val preferencias: PreferenciasPlan,
     private val personas: List<PersonaDelPlan>
 ) : ViewModel() {
+
+    private data class EstadoLocalPlan(
+        val cargando: Boolean,
+        val error: String?,
+        val textoBusqueda: String,
+        val progreso: ProgresoPlanPreferencias
+    )
 
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
     private val cargando = MutableStateFlow(false)
@@ -71,21 +80,30 @@ class PlanViewModel(
             textoBusqueda.flatMapLatest { recomendacionesRepositorio.buscarRecomendaciones(it) },
             preferencias.personaSeleccionada,
             preferencias.mostrarInactivos,
-            combine(cargando, error, textoBusqueda) { estaCargando, mensaje, texto ->
-                Triple(estaCargando, mensaje, texto)
+            combine(cargando, error, textoBusqueda, preferencias.progreso) { estaCargando, mensaje, texto, progreso ->
+                EstadoLocalPlan(estaCargando, mensaje, texto, progreso)
             }
-        ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje, texto) ->
+        ) { planes, recomendaciones, persona, inactivos, local ->
             // La persona guardada se usa aunque no tenga plan; si ya no es una persona
             // cuidada (o nunca se eligió una), se muestra la primera.
             val personaValida = persona?.takeIf { id -> personas.any { it.id == id } }
+            val delDia = if (local.textoBusqueda.isBlank()) {
+                elegirRecomendacionDelDia(recomendaciones, LocalDate.now())
+            } else {
+                null
+            }
             PlanUiState(
                 personas = personas,
                 planes = planes,
                 personaSeleccionada = personaValida ?: personas.firstOrNull()?.id,
                 recomendaciones = recomendaciones,
-                textoBusqueda = texto,
-                cargando = estaCargando,
-                error = mensaje,
+                textoBusqueda = local.textoBusqueda,
+                recomendacionDelDia = delDia,
+                recomendacionesLeidas = local.progreso.recomendacionesLeidas,
+                recomendacionesGuardadas = local.progreso.recomendacionesGuardadas,
+                hitos = calcularHitos(planes, local.progreso),
+                cargando = local.cargando,
+                error = local.error,
                 mostrarInactivos = inactivos
             )
         }.stateIn(
@@ -115,10 +133,22 @@ class PlanViewModel(
         textoBusqueda.value = texto
     }
 
+    /** Marca o desmarca una recomendación como guardada para leer después. */
+    fun alternarRecomendacionGuardada(id: String) {
+        viewModelScope.launch { preferencias.alternarRecomendacionGuardada(id) }
+    }
+
+    /** Marca o desmarca una recomendación como ya leída. */
+    fun alternarRecomendacionLeida(id: String) {
+        viewModelScope.launch { preferencias.alternarRecomendacionLeida(id) }
+    }
+
     /** Activa el [habito] si está desactivado, o lo desactiva si está activo. Se guarda en Room. */
     fun alternarActivo(habito: Habito) {
+        val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
             habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
+            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
         }
     }
 
@@ -131,6 +161,7 @@ class PlanViewModel(
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarDesdeRecomendacion(planId, recomendacion)
+            preferencias.registrarRecomendacionAgregada(persona.id)
         }
     }
 
@@ -143,15 +174,20 @@ class PlanViewModel(
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarHabito(planId, habito)
+            preferencias.registrarHabitoCreado(persona.id)
         }
     }
 
-    /** Abre el detalle de la [recomendacion] y lo pide a la API. */
+    /** Abre el detalle de la [recomendacion], lo pide a la API y la marca como leída si carga bien. */
     fun abrirDetalle(recomendacion: Recomendacion) {
         trabajoDetalle?.cancel()
         _detalle.value = EstadoDetalle.Cargando(recomendacion)
         trabajoDetalle = viewModelScope.launch {
-            _detalle.value = when (val resultado = recomendacionesRepositorio.obtenerDetalle(recomendacion.id)) {
+            val resultado = recomendacionesRepositorio.obtenerDetalle(recomendacion.id)
+            if (resultado is Resultado.Exito) {
+                preferencias.marcarRecomendacionLeida(recomendacion.id)
+            }
+            _detalle.value = when (resultado) {
                 is Resultado.Exito -> EstadoDetalle.Listo(recomendacion, resultado.datos)
                 is Resultado.Error -> EstadoDetalle.Error(recomendacion, resultado.mensaje)
             }
@@ -171,8 +207,10 @@ class PlanViewModel(
 
     /** Borra el hábito [habitoId] (la pantalla ya pidió confirmación). */
     fun eliminarHabito(habitoId: Long) {
+        val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
             habitosRepositorio.eliminarHabito(habitoId)
+            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
         }
     }
 
