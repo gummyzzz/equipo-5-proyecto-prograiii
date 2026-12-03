@@ -68,3 +68,8 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
 - `RecomendacionesRepository` + `Impl` cache-first: si la API falla o no trae temas, devuelve `Resultado.Error` y no toca la caché.
 - `cuidados.db` sube a **versión 2** con `MIGRACION_1_2` (`CREATE TABLE IF NOT EXISTS \`recomendaciones_cache\` (\`id\` TEXT NOT NULL, \`titulo\` TEXT NOT NULL, PRIMARY KEY(\`id\`))`) y `.addMigrations(MIGRACION_1_2)`. El `fallbackToDestructiveMigration` queda solo como red de seguridad.
 - `BASE_COMPARTIDA.md`: tabla de versiones, ejemplo de `MIGRACION_2_3` y equivalencias de tipos Kotlin → SQL.
+
+**Bloque D:** `HabitosRepository` + `HabitosRepositoryImpl(planDao, habitoDao)`
+- `observarPlanes()`: `combine` de planes, hábitos y pasos; agrupa con `groupBy` y arma los modelos.
+- `sembrarSiVacio()`: si `contarPlanes() == 0`, guarda `DatosHabitos.planes` (planes → hábitos con `mapNotNull` → pasos, por las claves foráneas).
+- `cambiarActivo()` y `agregarDesdeRecomendacion()` (HabitoRutina, categoría "Recomendación", diario 09:00, desde hoy, id = `System.currentTimeMillis()`).
