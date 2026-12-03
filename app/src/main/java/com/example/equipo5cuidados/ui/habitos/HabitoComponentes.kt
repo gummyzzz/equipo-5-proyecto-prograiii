@@ -43,15 +43,17 @@ import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoMedicion
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
-import com.example.equipo5cuidados.model.PlanCuidado
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
 import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
 
-/** Fila de chips para elegir de quién se ve el plan (un chip por cada plan). */
+/**
+ * Fila de chips para elegir de quién se ve el plan: un chip por cada persona cuidada,
+ * tenga o no plan todavía.
+ */
 @Composable
 fun SelectorPersona(
-    planes: List<PlanCuidado>,
+    personas: List<PersonaDelPlan>,
     seleccionadaId: Long?,
     onSeleccionar: (Long) -> Unit
 ) {
@@ -59,14 +61,25 @@ fun SelectorPersona(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        planes.forEach { plan ->
+        personas.forEach { persona ->
             FilterChip(
-                selected = plan.personaId == seleccionadaId,
-                onClick = { onSeleccionar(plan.personaId) },
-                label = { Text(plan.nombre) }
+                selected = persona.id == seleccionadaId,
+                onClick = { onSeleccionar(persona.id) },
+                label = { Text(persona.nombre) },
+                modifier = Modifier.heightIn(min = 48.dp)
             )
         }
     }
+}
+
+/** Texto "Cuidada por: …" con los nombres de quienes cuidan a la persona elegida. */
+@Composable
+fun CuidadaPor(nombres: List<String>) {
+    if (nombres.isEmpty()) return
+    Text(
+        "Cuidada por: ${nombres.joinToString(", ")}",
+        style = MaterialTheme.typography.bodyMedium
+    )
 }
 
 /**

@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.equipo5cuidados.data.DatosHabitos
+import com.example.equipo5cuidados.data.DatosPersonas
+import com.example.equipo5cuidados.data.nombrePlanPara
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
@@ -55,6 +57,7 @@ fun PlanScreen(
     val detalle by viewModel.detalle.collectAsStateWithLifecycle()
     var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
     val plan = estado.planSeleccionado
+    val persona = estado.personaActual
 
     val detalleAbierto = detalle
     if (detalleAbierto != null) {
@@ -71,10 +74,11 @@ fun PlanScreen(
         return
     }
 
-    if (mostrandoFormulario && plan != null) {
+    // El formulario se abre aunque la persona no tenga plan: se crea al guardar.
+    if (mostrandoFormulario && persona != null) {
         BackHandler { mostrandoFormulario = false }
         FormularioHabitoScreen(
-            nombrePlan = plan.nombre,
+            nombrePlan = plan?.nombre ?: nombrePlanPara(persona.nombre),
             onGuardar = { habito ->
                 viewModel.agregarHabito(habito)
                 mostrandoFormulario = false
@@ -120,6 +124,7 @@ fun PlanContenido(
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
     val plan = estado.planSeleccionado
+    val persona = estado.personaActual
 
     Scaffold(
         modifier = modifier,
@@ -127,12 +132,16 @@ fun PlanContenido(
             TopAppBar(title = {
                 Column {
                     Text("Plan de cuidados")
-                    Text(plan?.nombre ?: "Sin plan", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        plan?.nombre ?: persona?.let { "${it.nombre} · todavía sin plan" } ?: "",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             })
         },
         floatingActionButton = {
-            if (pestana == 0 && plan != null) {
+            // Se muestra aunque la persona no tenga plan: el plan se crea con el primer hábito.
+            if (pestana == 0 && persona != null) {
                 ExtendedFloatingActionButton(onClick = onNuevoHabito) {
                     Text("Nuevo hábito")
                 }
@@ -143,7 +152,8 @@ fun PlanContenido(
             Modifier.padding(innerPadding).padding(horizontal = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SelectorPersona(estado.planes, estado.personaSeleccionada, onSeleccionarPersona)
+            SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
+            persona?.let { CuidadaPor(it.cuidadoPor) }
 
             PrimaryTabRow(selectedTabIndex = pestana) {
                 pestanas.forEachIndexed { indice, titulo ->
@@ -200,7 +210,10 @@ fun PestanaHabitos(
     )
 
     when {
-        estado.planes.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
+        estado.personas.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
+        // Persona sin plan, o con un plan sin ningún hábito.
+        estado.planSeleccionado?.habitos.isNullOrEmpty() ->
+            EstadoVacio("Todavía no tiene hábitos.\nToca «Nuevo hábito» para agregar el primero.")
         habitos.isEmpty() -> EstadoVacio("No hay hábitos para mostrar")
         else -> LazyColumn(
             contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
@@ -267,9 +280,37 @@ private fun PlanContenidoPreview() {
     Equipo5cuidadosTheme {
         PlanContenido(
             estado = PlanUiState(
+                personas = DatosPersonas.personasCuidadas().mapNotNull {
+                    it.aPersonaDelPlan(DatosPersonas::buscar)
+                },
                 planes = DatosHabitos.planes,
                 personaSeleccionada = 1,
                 recomendaciones = listOf(Recomendacion("25", "Mantenga su corazón sano"))
+            ),
+            onNuevoHabito = {},
+            onSeleccionarPersona = {},
+            onCambiarMostrarInactivos = {},
+            onAlternarActivo = {},
+            onEliminarHabito = {},
+            onAgregarRecomendacion = {},
+            onAbrirRecomendacion = {},
+            onReintentar = {}
+        )
+    }
+}
+
+/** Vista previa de una persona cuidada que todavía no tiene plan (Juan, sin su plan). */
+@Preview(showBackground = true)
+@Composable
+private fun PlanContenidoSinPlanPreview() {
+    Equipo5cuidadosTheme {
+        PlanContenido(
+            estado = PlanUiState(
+                personas = DatosPersonas.personasCuidadas().mapNotNull {
+                    it.aPersonaDelPlan(DatosPersonas::buscar)
+                },
+                planes = DatosHabitos.planes.filter { it.personaId == 1L },
+                personaSeleccionada = 2
             ),
             onNuevoHabito = {},
             onSeleccionarPersona = {},

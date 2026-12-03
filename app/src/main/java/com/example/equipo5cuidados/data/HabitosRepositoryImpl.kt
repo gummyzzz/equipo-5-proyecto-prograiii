@@ -9,6 +9,8 @@ import com.example.equipo5cuidados.model.Programacion
 import com.example.equipo5cuidados.model.Recomendacion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -22,6 +24,9 @@ class HabitosRepositoryImpl(
     private val planDao: PlanDao,
     private val habitoDao: HabitoDao
 ) : HabitosRepository {
+
+    /** Evita que dos toques rápidos creen dos planes para la misma persona. */
+    private val candadoPlanes = Mutex()
 
     /**
      * Junta tres Flows de Room con `combine`: planes, hábitos y pasos.
@@ -97,4 +102,17 @@ class HabitosRepositoryImpl(
     override suspend fun eliminarHabito(habitoId: Long) {
         habitoDao.eliminarHabito(habitoId)
     }
+
+    /**
+     * Busca el plan de la persona; si no existe, lo crea con [crearPlanPara].
+     * El `Mutex` hace que buscar y crear ocurran de a una vez (sin duplicados).
+     */
+    override suspend fun obtenerOCrearPlan(personaId: Long, nombrePersona: String): Long =
+        candadoPlanes.withLock {
+            planDao.buscarPorPersona(personaId)?.id ?: run {
+                val plan = crearPlanPara(personaId, nombrePersona, System.currentTimeMillis(), LocalDate.now())
+                planDao.insertarPlanes(listOf(plan.aEntidad()))
+                plan.id
+            }
+        }
 }

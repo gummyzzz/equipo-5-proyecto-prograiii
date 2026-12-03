@@ -10,6 +10,7 @@ import java.time.LocalDate
  * Todo lo que la pantalla Plan necesita para dibujarse, en un solo objeto (área 2).
  * El [PlanViewModel] lo arma y la pantalla solo lo lee.
  *
+ * @property personas personas cuidadas del área 1 (las del selector), tengan o no plan.
  * @property planes todos los planes con sus hábitos (vienen de Room).
  * @property personaSeleccionada persona cuyo plan se está viendo.
  * @property recomendaciones recomendaciones guardadas en la caché (vienen de Room).
@@ -18,6 +19,7 @@ import java.time.LocalDate
  * @property mostrarInactivos si se muestran también los hábitos desactivados.
  */
 data class PlanUiState(
+    val personas: List<PersonaDelPlan> = emptyList(),
     val planes: List<PlanCuidado> = emptyList(),
     val personaSeleccionada: Long? = null,
     val recomendaciones: List<Recomendacion> = emptyList(),
@@ -25,7 +27,11 @@ data class PlanUiState(
     val error: String? = null,
     val mostrarInactivos: Boolean = false
 ) {
-    /** Plan de la persona seleccionada, o null si todavía no hay planes. */
+    /** Persona elegida en el selector, o null mientras carga. */
+    val personaActual: PersonaDelPlan?
+        get() = personas.firstOrNull { it.id == personaSeleccionada }
+
+    /** Plan de la persona seleccionada, o null si todavía no tiene plan. */
     val planSeleccionado: PlanCuidado?
         get() = planes.firstOrNull { it.personaId == personaSeleccionada }
 
