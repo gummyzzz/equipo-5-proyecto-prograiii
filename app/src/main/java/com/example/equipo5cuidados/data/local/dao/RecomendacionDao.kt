@@ -16,6 +16,10 @@ interface RecomendacionDao {
     @Query("SELECT * FROM recomendaciones_cache ORDER BY titulo")
     fun observarTodas(): Flow<List<RecomendacionEntity>>
 
+    /** Recomendaciones guardadas cuyo título contiene [texto], en orden alfabético. */
+    @Query("SELECT * FROM recomendaciones_cache WHERE titulo LIKE '%' || :texto || '%' ORDER BY titulo")
+    fun buscar(texto: String): Flow<List<RecomendacionEntity>>
+
     /** Borra todas las recomendaciones (lo usa [reemplazarTodas]). */
     @Query("DELETE FROM recomendaciones_cache")
     suspend fun borrarTodas()

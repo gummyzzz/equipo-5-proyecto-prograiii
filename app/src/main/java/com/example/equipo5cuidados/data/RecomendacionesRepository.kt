@@ -18,6 +18,12 @@ interface RecomendacionesRepository {
     fun observarRecomendaciones(): Flow<List<Recomendacion>>
 
     /**
+     * Recomendaciones guardadas en el teléfono cuyo título contiene [texto] (sin internet).
+     * Si [texto] está vacío, devuelve todas. Se actualiza sola cuando cambia la caché.
+     */
+    fun buscarRecomendaciones(texto: String): Flow<List<Recomendacion>>
+
+    /**
      * Descarga los temas y actualiza la caché.
      * @return [Resultado.Exito] con la cantidad guardada, o [Resultado.Error] con un mensaje
      *   (en ese caso la caché anterior se conserva).

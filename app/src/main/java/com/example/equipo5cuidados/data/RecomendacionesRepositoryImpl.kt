@@ -24,6 +24,10 @@ class RecomendacionesRepositoryImpl(
     override fun observarRecomendaciones(): Flow<List<Recomendacion>> =
         dao.observarTodas().map { filas -> filas.map { it.aModelo() } }
 
+    /** Busca en Room por título (sin internet) y convierte cada fila al modelo. */
+    override fun buscarRecomendaciones(texto: String): Flow<List<Recomendacion>> =
+        dao.buscar(texto.trim()).map { filas -> filas.map { it.aModelo() } }
+
     /**
      * Llama a la API con [llamarApi] (que atrapa los errores de red).
      * - Si la API dice `"Error": "True"` o no trae temas, devuelve un error y NO toca la caché.

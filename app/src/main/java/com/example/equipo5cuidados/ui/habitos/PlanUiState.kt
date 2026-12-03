@@ -14,6 +14,7 @@ import java.time.LocalDate
  * @property planes todos los planes con sus hábitos (vienen de Room).
  * @property personaSeleccionada persona cuyo plan se está viendo.
  * @property recomendaciones recomendaciones guardadas en la caché (vienen de Room).
+ * @property textoBusqueda texto escrito en el buscador de recomendaciones.
  * @property cargando true mientras se descargan las recomendaciones de la API.
  * @property error mensaje si la última descarga falló; null si salió bien.
  * @property mostrarInactivos si se muestran también los hábitos desactivados.
@@ -23,6 +24,7 @@ data class PlanUiState(
     val planes: List<PlanCuidado> = emptyList(),
     val personaSeleccionada: Long? = null,
     val recomendaciones: List<Recomendacion> = emptyList(),
+    val textoBusqueda: String = "",
     val cargando: Boolean = false,
     val error: String? = null,
     val mostrarInactivos: Boolean = false
