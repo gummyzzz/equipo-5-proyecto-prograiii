@@ -59,3 +59,12 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
 - `Habito.aEntidad(planId)`: `when (this)` llena las columnas del tipo; devuelve `null` para `HabitoMedicamento` (área 3).
 - `HabitoRutina.pasosAEntidades()`.
 - `HabitoEntity.aModelo(pasos)`: `when (tipo)` arma la subclase correcta y reconstruye la `Programacion` desde el texto ISO/CSV.
+
+**Bloque C:** API MyHealthfinder + caché
+- Verificó el JSON real con `curl.exe "https://odphp.health.gov/myhealthfinder/api/v4/itemlist.json?Type=topic&Lang=es"`: los títulos SÍ vienen en español (`"Language": "Spanish"`). Diferencias con lo esperado: `Total` es 103 (no 104), hay un bloque `Query` (se ignora) y algunos títulos terminan en espacio (se recortan con `trim()`).
+- DTO en `data/remote/dto/TemasDtos.kt` (`TemasResponseDto` → `ResultDto` → `ItemsDto` → `TemaDto`) con `@SerializedName`.
+- `MyHealthfinderApiService.obtenerTemas()` y `RetrofitClient.myHealthfinderApi`.
+- `model/Recomendacion.kt`, `RecomendacionEntity` (`recomendaciones_cache`) y `RecomendacionDao` (`reemplazarTodas` con `@Transaction`).
+- `RecomendacionesRepository` + `Impl` cache-first: si la API falla o no trae temas, devuelve `Resultado.Error` y no toca la caché.
+- `cuidados.db` sube a **versión 2** con `MIGRACION_1_2` (`CREATE TABLE IF NOT EXISTS \`recomendaciones_cache\` (\`id\` TEXT NOT NULL, \`titulo\` TEXT NOT NULL, PRIMARY KEY(\`id\`))`) y `.addMigrations(MIGRACION_1_2)`. El `fallbackToDestructiveMigration` queda solo como red de seguridad.
+- `BASE_COMPARTIDA.md`: tabla de versiones, ejemplo de `MIGRACION_2_3` y equivalencias de tipos Kotlin → SQL.
