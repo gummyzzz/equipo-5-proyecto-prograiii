@@ -69,8 +69,6 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
 - **Room vs. DataStore:** Room guarda datos (tablas); DataStore guarda preferencias pequeñas (clave-valor).
 - **Migraciones:** cada tabla nueva sube la versión con su `MIGRACION_X_Y`. Ver [`docs/BASE_COMPARTIDA.md`](docs/BASE_COMPARTIDA.md).
 
-El registro de prompts usados con IA está en [`docs/prompts_area2.md`](docs/prompts_area2.md).
-
 ## Diagrama de clases
 
 Se conserva el diagrama UML del proyecto utilizado como referencia para las entidades, sus atributos, métodos y relaciones.
