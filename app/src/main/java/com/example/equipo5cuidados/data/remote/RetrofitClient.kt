@@ -1,0 +1,49 @@
+package com.example.equipo5cuidados.data.remote
+
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
+
+/**
+ * Punto único para crear los servicios de Retrofit de todas las áreas.
+ *
+ * - Hay una URL base por API (constantes `URL_…`).
+ * - Hay un servicio `by lazy` por API: se crea la primera vez que se usa y después se reutiliza.
+ * - Todas comparten el mismo [OkHttpClient]: registra en Logcat cada petición (nivel BODY)
+ *   y espera como máximo 15 segundos.
+ *
+ * Para agregar una API nueva, ver `docs/BASE_COMPARTIDA.md`.
+ */
+object RetrofitClient {
+
+    /** API MyHealthfinder v4 (área 2 · Plan de hábitos). */
+    const val URL_MY_HEALTHFINDER = "https://odphp.health.gov/myhealthfinder/api/v4/"
+
+    /** Cliente HTTP compartido: registro de peticiones y tiempos de espera. */
+    private val clienteHttp: OkHttpClient by lazy {
+        val registro = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BODY
+        }
+        OkHttpClient.Builder()
+            .addInterceptor(registro)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Crea un [Retrofit] con la [urlBase] dada, el cliente compartido y Gson. */
+    private fun crearRetrofit(urlBase: String): Retrofit =
+        Retrofit.Builder()
+            .baseUrl(urlBase)
+            .client(clienteHttp)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+
+    // Aquí cada área agrega su servicio, por ejemplo:
+    // val myHealthfinderApi: MyHealthfinderApiService by lazy {
+    //     crearRetrofit(URL_MY_HEALTHFINDER).create(MyHealthfinderApiService::class.java)
+    // }
+}
