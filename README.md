@@ -1,6 +1,10 @@
-# Sistema de Cuidados — Equipo 5
+# Ayni
 
-**Proyecto académico · Programación III · Aplicación Android**
+> **Hoy te ayudo yo, mañana me ayudas tú.**
+
+*Ayni* es el principio andino de reciprocidad: la ayuda que hoy se da en la familia o la comunidad vuelve mañana cuando uno la necesita.
+
+**Sistema de Cuidados — Equipo 5** · Proyecto académico · Programación III · Aplicación Android
 
 ## Descripción
 
