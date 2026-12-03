@@ -102,6 +102,14 @@ class PlanViewModel(
         }
     }
 
+    /** Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada. */
+    fun agregarHabito(habito: Habito) {
+        val plan = uiState.value.planSeleccionado ?: return
+        viewModelScope.launch {
+            habitosRepositorio.agregarHabito(plan.id, habito)
+        }
+    }
+
     /**
      * Descarga las recomendaciones de la API y actualiza la caché.
      * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).

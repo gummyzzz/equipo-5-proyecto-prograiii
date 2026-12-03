@@ -1,5 +1,6 @@
 package com.example.equipo5cuidados.ui.habitos
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +39,9 @@ import java.time.LocalDate
  *
  * Obtiene el [PlanViewModel] con su Factory, lee el `uiState` y se lo pasa a [PlanContenido].
  * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
+ *
+ * Navegación interna con una variable de estado (`mostrandoFormulario`):
+ * lista ↔ formulario "Nuevo hábito". El botón Atrás del teléfono cierra el formulario.
  */
 @Composable
 fun PlanScreen(
@@ -46,9 +50,26 @@ fun PlanScreen(
 ) {
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
+    var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
+    val plan = estado.planSeleccionado
+
+    if (mostrandoFormulario && plan != null) {
+        BackHandler { mostrandoFormulario = false }
+        FormularioHabitoScreen(
+            nombrePlan = plan.nombre,
+            onGuardar = { habito ->
+                viewModel.agregarHabito(habito)
+                mostrandoFormulario = false
+            },
+            onCancelar = { mostrandoFormulario = false },
+            modifier = modifier
+        )
+        return
+    }
 
     PlanContenido(
         estado = estado,
+        onNuevoHabito = { mostrandoFormulario = true },
         onSeleccionarPersona = viewModel::seleccionarPersona,
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
@@ -66,6 +87,7 @@ fun PlanScreen(
 @Composable
 fun PlanContenido(
     estado: PlanUiState,
+    onNuevoHabito: () -> Unit,
     onSeleccionarPersona: (Long) -> Unit,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
@@ -88,8 +110,8 @@ fun PlanContenido(
             })
         },
         floatingActionButton = {
-            if (pestana == 0) {
-                ExtendedFloatingActionButton(onClick = { /* TODO: formulario de nuevo hábito */ }) {
+            if (pestana == 0 && plan != null) {
+                ExtendedFloatingActionButton(onClick = onNuevoHabito) {
                     Text("Nuevo hábito")
                 }
             }
@@ -204,6 +226,7 @@ private fun PlanContenidoPreview() {
                 personaSeleccionada = 1,
                 recomendaciones = listOf(Recomendacion("25", "Mantenga su corazón sano"))
             ),
+            onNuevoHabito = {},
             onSeleccionarPersona = {},
             onCambiarMostrarInactivos = {},
             onAlternarActivo = {},
