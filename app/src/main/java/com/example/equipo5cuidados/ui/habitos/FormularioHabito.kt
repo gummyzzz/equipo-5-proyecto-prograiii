@@ -47,6 +47,70 @@ data class FormularioHabitoDatos(
 ) : Serializable
 
 /**
+ * Plantilla rápida para rellenar el formulario en un toque y evitar escribir todo desde cero.
+ */
+data class PlantillaHabito(
+    val nombre: String,
+    val datos: FormularioHabitoDatos
+)
+
+/** Plantillas más comunes del cuidado diario, listas para editar o guardar de inmediato. */
+val PLANTILLAS_HABITO: List<PlantillaHabito> = listOf(
+    PlantillaHabito(
+        nombre = "Tomar agua",
+        datos = FormularioHabitoDatos(
+            tipo = TipoHabito.RUTINA,
+            titulo = "Tomar agua",
+            descripcion = "Ofrecer un vaso de agua fresca.",
+            frecuencia = Frecuencia.DIARIA,
+            horas = "09:00, 12:00, 16:00, 19:00",
+            categoria = "Hidratación",
+            pasos = listOf("Preparar un vaso con agua", "Acompañar mientras toma despacio")
+        )
+    ),
+    PlantillaHabito(
+        nombre = "Caminata 10 min",
+        datos = FormularioHabitoDatos(
+            tipo = TipoHabito.RUTINA,
+            titulo = "Caminata 10 min",
+            descripcion = "Caminata tranquila en un lugar seguro.",
+            frecuencia = Frecuencia.DIARIA,
+            horas = "10:00",
+            categoria = "Movilidad",
+            pasos = listOf("Usar calzado cómodo", "Caminar 10 minutos sin apuro", "Descansar al terminar")
+        )
+    ),
+    PlantillaHabito(
+        nombre = "Medir presión",
+        datos = FormularioHabitoDatos(
+            tipo = TipoHabito.MEDICION,
+            titulo = "Medir presión",
+            descripcion = "Medir sentado y después de 5 minutos de reposo.",
+            frecuencia = Frecuencia.DIARIA,
+            horas = "08:00, 20:00",
+            tipoMedicion = "Presión sistólica",
+            unidad = "mmHg",
+            minimoValido = "60",
+            maximoValido = "250"
+        )
+    ),
+    PlantillaHabito(
+        nombre = "Control de dolor",
+        datos = FormularioHabitoDatos(
+            tipo = TipoHabito.SEGUIMIENTO,
+            titulo = "Control de dolor",
+            descripcion = "",
+            frecuencia = Frecuencia.DIARIA,
+            horas = "20:00",
+            pregunta = "¿Cuánto dolor siente hoy? (0 a 10)",
+            formato = FormatoEntrada.ESCALA,
+            escalaMin = "0",
+            escalaMax = "10"
+        )
+    )
+)
+
+/**
  * Resultado de revisar el formulario.
  * @property habito el hábito listo para guardar, o null si hay [errores].
  * @property errores mensajes en español para mostrar; vacío si todo está bien.
