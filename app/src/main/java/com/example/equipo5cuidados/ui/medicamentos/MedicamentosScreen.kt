@@ -52,7 +52,6 @@ import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.HabitoMedicamento
 import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -235,9 +234,8 @@ fun MedicamentosScreen(
                         if (indice >= 0) {
                             val actual = medicamentos[indice]
                             val inventarioActual = actual.inventario
-                            val nuevoInventario = inventarioActual?.registrarConsumo(actual.cantidadPorToma)
+                            val nuevoInventario = inventarioActual?.descontar(actual.cantidadPorToma)
                             medicamentos[indice] = actual.copy(
-                                ultimaFechaRegistro = LocalDate.now(),
                                 inventario = nuevoInventario
                             )
                             scope.launch {
@@ -348,7 +346,7 @@ private fun MedicamentoCard(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Frecuencia: ${medicamento.frecuencia.descripcionCorta()}",
+                text = "Programación: ${medicamento.programacion.descripcion()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
