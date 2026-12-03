@@ -3,6 +3,8 @@ package com.example.equipo5cuidados.data
 import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
+import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
+import com.example.equipo5cuidados.data.remote.dto.TemaDto
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Frecuencia
 import com.example.equipo5cuidados.model.Habito
@@ -13,6 +15,7 @@ import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.PasoRutina
 import com.example.equipo5cuidados.model.PlanCuidado
 import com.example.equipo5cuidados.model.Programacion
+import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -156,6 +159,23 @@ fun HabitoEntity.aModelo(pasos: List<PasoRutinaEntity>): Habito {
         TipoHabito.MEDICAMENTO -> error("La tabla habitos no guarda medicamentos (área 3)")
     }
 }
+
+// ---------- Recomendaciones (MyHealthfinder) ----------
+
+/**
+ * Convierte un tema de la API en su fila de `recomendaciones_cache`.
+ * Devuelve `null` si al tema le falta el id o el título. Quita los espacios de más
+ * (algunos títulos de la API terminan en espacio).
+ */
+fun TemaDto.aEntidad(): RecomendacionEntity? {
+    val idTema = id?.trim().orEmpty()
+    val tituloTema = title?.trim().orEmpty()
+    if (idTema.isEmpty() || tituloTema.isEmpty()) return null
+    return RecomendacionEntity(id = idTema, titulo = tituloTema)
+}
+
+/** Convierte una fila de `recomendaciones_cache` en una [Recomendacion]. */
+fun RecomendacionEntity.aModelo(): Recomendacion = Recomendacion(id = id, titulo = titulo)
 
 /** Reconstruye la [Programacion] a partir de las columnas de texto de la fila. */
 private fun HabitoEntity.aProgramacion(): Programacion = Programacion(
