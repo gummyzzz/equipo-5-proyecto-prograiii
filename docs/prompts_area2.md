@@ -81,3 +81,10 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
 - Pestañas "Mis hábitos" / "Recomendaciones" con `PrimaryTabRow` (`TabRow` está obsoleto).
 - `HabitoComponentes.kt`: `InterruptorActivo` (toda la fila es tocable, mín. 48 dp, el texto dice "Activo"/"Desactivado" para no depender del color), chip "Mostrar inactivos", `RecomendacionCard` ("Agregar a mi plan" / "Ya está en el plan"), `EstadoCargando`, `EstadoError` (Reintentar) y `EstadoVacio`, con vistas previas.
 - Aviso en la pestaña: las recomendaciones son información general y no reemplazan las indicaciones del médico.
+
+**Bloque E2:** DataStore
+- Versión usada: **`androidx.datastore:datastore-preferences:1.3.0`** (la estable más reciente al 2026-12-03, consultada con la herramienta de versiones de Android Studio).
+- `data/datastore/PreferenciasPlan.kt`, con la forma de `PreferenciasUsuario` del docente: `preferencesDataStore` como extensión privada de `Context`, `Flow` con `data.map { … }` y `suspend fun` con `edit { … }`.
+  - `personaSeleccionada: Flow<Long?>`, `mostrarInactivos: Flow<Boolean>`, `guardarPersona(id)`, `cambiarMostrarInactivos(mostrar)`.
+  - El KDoc explica la diferencia: Room guarda DATOS (tablas) y DataStore guarda PREFERENCIAS pequeñas (clave-valor).
+- `PlanViewModel` recibe `PreferenciasPlan` por constructor (tercera dependencia en la `Factory`) y la combina en el `uiState`. Si la persona guardada ya no tiene plan, muestra el primero.

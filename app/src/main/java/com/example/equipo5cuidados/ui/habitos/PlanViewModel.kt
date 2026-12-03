@@ -10,6 +10,7 @@ import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.HabitosRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
+import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.Habito
@@ -25,22 +26,23 @@ import kotlinx.coroutines.launch
 /**
  * ViewModel de la pantalla Plan (área 2), patrón MVVM.
  *
- * Recibe los repositorios por **constructor** y como **interfaces** (principio D de SOLID).
+ * Recibe sus dependencias por **constructor**: los repositorios como **interfaces**
+ * (principio D de SOLID) y las [PreferenciasPlan] de DataStore.
  * No es AndroidViewModel: se crea con [Factory], que arma las implementaciones reales.
  *
  * Flujo de datos:
  * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
+ * - DataStore (persona seleccionada, mostrar inactivos) → [uiState] → pantalla.
  * - La pantalla llama a las funciones públicas; estas escriben en Room y Room avisa
  *   del cambio por su Flow. Por eso no hay que actualizar la lista "a mano".
  */
 class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
-    private val recomendacionesRepositorio: RecomendacionesRepository
+    private val recomendacionesRepositorio: RecomendacionesRepository,
+    private val preferencias: PreferenciasPlan
 ) : ViewModel() {
 
-    // Estado propio del ViewModel (lo que no viene de Room).
-    private val personaSeleccionada = MutableStateFlow<Long?>(null)
-    private val mostrarInactivos = MutableStateFlow(false)
+    // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
     private val cargando = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
 
@@ -49,14 +51,15 @@ class PlanViewModel(
         combine(
             habitosRepositorio.observarPlanes(),
             recomendacionesRepositorio.observarRecomendaciones(),
-            personaSeleccionada,
-            mostrarInactivos,
+            preferencias.personaSeleccionada,
+            preferencias.mostrarInactivos,
             combine(cargando, error) { estaCargando, mensaje -> estaCargando to mensaje }
         ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje) ->
+            // Si no hay persona guardada (o ya no tiene plan), se muestra el primer plan.
+            val personaValida = persona?.takeIf { id -> planes.any { it.personaId == id } }
             PlanUiState(
                 planes = planes,
-                // Si todavía no se eligió a nadie, se muestra el primer plan.
-                personaSeleccionada = persona ?: planes.firstOrNull()?.personaId,
+                personaSeleccionada = personaValida ?: planes.firstOrNull()?.personaId,
                 recomendaciones = recomendaciones,
                 cargando = estaCargando,
                 error = mensaje,
@@ -74,14 +77,14 @@ class PlanViewModel(
         actualizarRecomendaciones()
     }
 
-    /** Cambia la persona cuyo plan se muestra. */
+    /** Cambia la persona cuyo plan se muestra y la guarda en DataStore (se recuerda al reabrir). */
     fun seleccionarPersona(id: Long) {
-        personaSeleccionada.value = id
+        viewModelScope.launch { preferencias.guardarPersona(id) }
     }
 
-    /** Muestra u oculta los hábitos desactivados. */
+    /** Muestra u oculta los hábitos desactivados y lo guarda en DataStore. */
     fun cambiarMostrarInactivos(mostrar: Boolean) {
-        mostrarInactivos.value = mostrar
+        viewModelScope.launch { preferencias.cambiarMostrarInactivos(mostrar) }
     }
 
     /** Activa el [habito] si está desactivado, o lo desactiva si está activo. Se guarda en Room. */
@@ -117,7 +120,8 @@ class PlanViewModel(
 
     companion object {
         /**
-         * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit.
+         * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
+         * y las preferencias con DataStore.
          * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
@@ -129,7 +133,8 @@ class PlanViewModel(
                     recomendacionesRepositorio = RecomendacionesRepositoryImpl(
                         RetrofitClient.myHealthfinderApi,
                         db.recomendacionDao()
-                    )
+                    ),
+                    preferencias = PreferenciasPlan(app)
                 )
             }
         }
