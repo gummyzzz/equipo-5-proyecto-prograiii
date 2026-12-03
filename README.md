@@ -25,11 +25,51 @@ Organizar las tareas de cuidado, visualizar quién necesita atención y facilita
 | Área | Pantalla | Funcionalidades | Estado |
 | --- | --- | --- | --- |
 | **1. Personas** | `PersonasScreen` | Consulta de personas cuidadas y cuidadores, roles, notas y contactos; botón para abrir el marcador telefónico. | Disponible en `main` con datos de ejemplo. |
-| **2. Plan de cuidados** | `PlanScreen` | Planes por persona, rutinas, mediciones, seguimientos, filtros y tarjetas con detalles desplegables. | Disponible en `main` con datos de ejemplo. |
+| **2. Plan de cuidados** | `PlanScreen` | Planes por persona, rutinas, mediciones, seguimientos, filtros, tarjetas desplegables, activar/desactivar hábitos y recomendaciones de salud preventiva (API MyHealthfinder). | MVVM + Room + Retrofit + DataStore (ver [Área 2 — Plan de hábitos](#área-2--plan-de-hábitos)). |
 | **3. Medicamentos** | `MedicamentosScreen` | Gestión visual de medicamentos, avisos e inventario. | En desarrollo, en el [Pull Request #2](https://github.com/gummyzzz/equipo-5-proyecto-prograiii/pull/2); aún no integrado en `main`. |
 | **4. Hoy** | `HoyScreen` | Agenda diaria, filtros por persona, avance, franjas horarias, tareas realizadas, omitidas o pospuestas y validación de mediciones. | En desarrollo, en el [Pull Request #3](https://github.com/gummyzzz/equipo-5-proyecto-prograiii/pull/3); aún no integrado en `main`. |
 
 La navegación principal tiene cuatro pestañas: **Hoy, Plan, Medicamentos y Personas**. En la rama `main`, las pantallas Hoy y Medicamentos aún son provisionales.
+
+## Área 2 — Plan de hábitos
+
+**Responsable:** Adriana Milenka Torrico Cardoso
+
+La pestaña **Plan** muestra el plan de cuidados de cada persona en dos pestañas:
+
+- **Mis hábitos:** rutinas (con pasos), mediciones y seguimientos. Se filtran por tipo, se activan o desactivan con un interruptor y el chip **Mostrar inactivos** deja ver los desactivados.
+- **Recomendaciones:** temas de salud preventiva en español de la API **MyHealthfinder v4** (gobierno de EE. UU., gratuita, sin clave). Cada uno tiene un botón **Agregar a mi plan**, que lo convierte en un hábito de rutina diario a las 09:00. Son información general: la app no da consejos médicos.
+
+### Capas (MVVM)
+
+```text
+PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ─────────▶ Room (planes, hábitos, pasos)
+ (Compose)    (StateFlow)    RecomendacionesRepository ─┬▶ Room (recomendaciones_cache)
+                   │                                  └▶ Retrofit (MyHealthfinder)
+                   └─▶ PreferenciasPlan ─▶ DataStore (persona seleccionada, mostrar inactivos)
+```
+
+| Capa | Archivos | Qué hace |
+| --- | --- | --- |
+| Vista | `ui/habitos/PlanScreen.kt`, `ui/habitos/HabitoComponentes.kt` | Dibuja el `PlanUiState` y avisa al ViewModel con callbacks. `PlanContenido` no depende del ViewModel y tiene vista previa. |
+| ViewModel | `ui/habitos/PlanViewModel.kt`, `ui/habitos/PlanUiState.kt` | Combina Room, DataStore y el estado de carga en un `StateFlow` (`combine` + `stateIn`). Recibe interfaces por constructor y se crea con `PlanViewModel.Factory`. |
+| Repositorios | `data/HabitosRepository.kt` + `Impl`, `data/RecomendacionesRepository.kt` + `Impl` | Interfaz + implementación (SOLID, D). Recomendaciones **cache-first**: la pantalla lee de Room y la API solo actualiza Room. |
+| Mapeadores | `data/MapeadoresHabitos.kt` | Convierten DTO ↔ entidad ↔ modelo (`aEntidad()`, `aModelo()`). |
+| Remoto (Retrofit) | `data/remote/MyHealthfinderApiService.kt`, `data/remote/dto/TemasDtos.kt`, `data/remote/RetrofitClient.kt` | `GET itemlist.json?Type=topic&Lang=es`. Errores con `util/Resultado` y `util/llamarApi`. |
+| Local (Room) | `data/local/AppDatabase.kt`, `data/local/entity/*`, `data/local/dao/PlanDao.kt`, `HabitoDao.kt`, `RecomendacionDao.kt` | `cuidados.db` v2: `planes_cuidado`, `habitos`, `pasos_rutina` y `recomendaciones_cache` (agregada con `MIGRACION_1_2`). |
+| Preferencias (DataStore) | `data/datastore/PreferenciasPlan.kt` | Recuerda la persona seleccionada y si se muestran los inactivos. |
+| Modelo | `model/Habito.kt`, `model/PlanCuidado.kt`, `model/Programacion.kt`, `model/Recomendacion.kt` | Clases del diagrama. `Habito` es sellada (rutina, medición, seguimiento; medicamento es del área 3). |
+| Datos de ejemplo | `data/DatosHabitos.kt` | Se guardan en Room la primera vez que se abre la app (`sembrarSiVacio`). |
+
+### Decisiones de diseño
+
+- **Una sola tabla para la clase sellada `Habito`** ("tabla única con columna tipo"): la columna `tipo` dice si es RUTINA, MEDICION o SEGUIMIENTO; las columnas propias de cada tipo quedan en `null` en los demás. Los pasos de las rutinas van en `pasos_rutina`.
+- **`HabitoMedicamento` no se guarda aquí:** es del área 3. `Habito.aEntidad()` devuelve `null` para él y al guardar se usa `mapNotNull`.
+- **Fechas y horas como texto ISO** (`"2026-12-03"`, `"09:00"`), sin TypeConverters.
+- **Room vs. DataStore:** Room guarda datos (tablas); DataStore guarda preferencias pequeñas (clave-valor).
+- **Migraciones:** cada tabla nueva sube la versión con su `MIGRACION_X_Y`. Ver [`docs/BASE_COMPARTIDA.md`](docs/BASE_COMPARTIDA.md).
+
+El registro de prompts usados con IA está en [`docs/prompts_area2.md`](docs/prompts_area2.md).
 
 ## Diagrama de clases
 

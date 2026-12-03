@@ -88,3 +88,8 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
   - `personaSeleccionada: Flow<Long?>`, `mostrarInactivos: Flow<Boolean>`, `guardarPersona(id)`, `cambiarMostrarInactivos(mostrar)`.
   - El KDoc explica la diferencia: Room guarda DATOS (tablas) y DataStore guarda PREFERENCIAS pequeñas (clave-valor).
 - `PlanViewModel` recibe `PreferenciasPlan` por constructor (tercera dependencia en la `Factory`) y la combina en el `uiState`. Si la persona guardada ya no tiene plan, muestra el primero.
+
+**Bloque F:** documentación
+- README: sección "Área 2 — Plan de hábitos" con el diagrama de capas, la tabla capa → archivos y las decisiones de diseño. Se actualizó solo la fila del área 2 en la tabla de módulos.
+- Este registro al día.
+- Pull Request de `area2-habitos-mvvm-room` a `main`.
