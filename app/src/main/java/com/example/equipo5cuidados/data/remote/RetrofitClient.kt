@@ -42,8 +42,10 @@ object RetrofitClient {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
-    // Aquí cada área agrega su servicio, por ejemplo:
-    // val myHealthfinderApi: MyHealthfinderApiService by lazy {
-    //     crearRetrofit(URL_MY_HEALTHFINDER).create(MyHealthfinderApiService::class.java)
-    // }
+    // Aquí cada área agrega su servicio `by lazy`.
+
+    /** Servicio de MyHealthfinder (área 2): temas de salud preventiva en español. */
+    val myHealthfinderApi: MyHealthfinderApiService by lazy {
+        crearRetrofit(URL_MY_HEALTHFINDER).create(MyHealthfinderApiService::class.java)
+    }
 }

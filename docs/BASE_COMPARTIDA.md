@@ -38,15 +38,45 @@ Esta base la usan las 4 áreas. Aquí se explica qué trae y **cómo agrega cada
 2. En `AppDatabase`:
    - agrega tu clase al arreglo `entities = [ … ]`, bajo un comentario con el nombre de tu área;
    - agrega `abstract fun xDao(): XDao`.
-3. **No cambies `version` sin avisar al equipo.**
+3. **Sube `version` en 1 y escribe tu `MIGRACION_X_Y`** (avisa al equipo en el grupo antes de subirlo, para que dos personas no usen el mismo número).
 
-### Sobre las migraciones
+### Migraciones: quien agrega una tabla, sube la versión y escribe su migración
 
-`AppDatabase` usa `.fallbackToDestructiveMigration(dropAllTables = true)`. Si la versión cambia, Room **borra la base y la vuelve a crear** en lugar de cerrar la app con un error. Se pierden los datos locales del teléfono, pero los datos de ejemplo se vuelven a sembrar.
+| Versión | Qué agregó | Migración |
+|---|---|---|
+| 1 | `planes_cuidado`, `habitos`, `pasos_rutina` (área 2) | — |
+| 2 | `recomendaciones_cache` (área 2) | `MIGRACION_1_2` |
 
-Lo usamos **solo en esta etapa de desarrollo**, porque somos 4 personas agregando tablas al mismo tiempo. En una app en producción esto no se hace: se escriben migraciones (`Migration(1, 2) { … }`) para no borrar los datos del usuario.
+Ejemplo: si tu tabla es la versión 3, en el `companion object` de `AppDatabase`:
 
-Si tu emulador o teléfono se queja de que el esquema cambió sin subir la versión, desinstala la app y vuelve a correrla.
+```kotlin
+/** De la versión 2 a la 3: agrega la tabla `x` (área N). */
+private val MIGRACION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `x` (" +
+                "`id` INTEGER NOT NULL, " +
+                "`nombre` TEXT NOT NULL, " +
+                "`nota` TEXT, " +
+                "PRIMARY KEY(`id`))"
+        )
+    }
+}
+```
+
+y en el builder: `.addMigrations(MIGRACION_1_2, MIGRACION_2_3)`.
+
+El SQL debe tener **exactamente** las columnas, tipos y `NOT NULL` que genera Room para tu entidad; si no coinciden, la app se cierra al abrir la base. Equivalencias:
+- `String` → `TEXT NOT NULL`; `String?` → `TEXT`
+- `Int`, `Long`, `Boolean` → `INTEGER NOT NULL` (con `?` → `INTEGER`)
+- `Double` → `REAL NOT NULL` (con `?` → `REAL`)
+- Si tu entidad tiene claves foráneas o índices, también van en el SQL (`FOREIGN KEY(...)`, `CREATE INDEX IF NOT EXISTS ...`).
+
+### Red de seguridad
+
+`AppDatabase` también tiene `.fallbackToDestructiveMigration(dropAllTables = true)`, pero **solo como red de seguridad**: si alguien sube la versión y olvida su migración, Room borra y recrea la base en vez de cerrar la app. Se pierden los datos locales (los de ejemplo se vuelven a sembrar). Lo dejamos porque somos 4 personas agregando tablas en desarrollo; en producción no se dependería de esto.
+
+Si tu emulador se queja de que el esquema cambió sin subir la versión, desinstala la app y vuelve a correrla.
 
 ## Cómo crear tu ViewModel con repositorios
 

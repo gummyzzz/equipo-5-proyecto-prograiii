@@ -1,7 +1,6 @@
 package com.example.equipo5cuidados.ui.habitos
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,44 +10,72 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.equipo5cuidados.data.DatosHabitos
-
+import com.example.equipo5cuidados.model.Habito
+import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
 import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
 import java.time.LocalDate
 
+/**
+ * Pantalla PLAN (área 2). La llama MainActivity con `PlanScreen(modifier)`.
+ *
+ * Obtiene el [PlanViewModel] con su Factory, lee el `uiState` y se lo pasa a [PlanContenido].
+ * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
+ */
+@Composable
+fun PlanScreen(
+    modifier: Modifier = Modifier,
+    viewModel: PlanViewModel = viewModel(factory = PlanViewModel.Factory)
+) {
+    // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
+    val estado by viewModel.uiState.collectAsStateWithLifecycle()
 
+    PlanContenido(
+        estado = estado,
+        onSeleccionarPersona = viewModel::seleccionarPersona,
+        onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
+        onAlternarActivo = viewModel::alternarActivo,
+        onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
+        onReintentar = viewModel::actualizarRecomendaciones,
+        modifier = modifier
+    )
+}
 
 /**
- * Pantalla PLAN (área 2).
- * Lista los objetos PlanCuidado y Habito (rutinas, mediciones y seguimientos)
- * de la persona cuidada elegida.
+ * Contenido de la pantalla Plan, sin ViewModel: recibe el [estado] y avisa con callbacks.
+ * Tiene dos pestañas: "Mis hábitos" y "Recomendaciones".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(modifier: Modifier = Modifier) {
-    // Por ahora las personas salen de los planes; luego se puede usar DatosPersonas.
-    val planes = DatosHabitos.planes
-    var personaId by rememberSaveable { mutableLongStateOf(planes.first().personaId) }
-    var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
-
-    val plan = DatosHabitos.planDe(personaId)
-    val habitos = plan?.habitosVigentes(LocalDate.now())
-        ?.filter { filtro == null || it.tipo() == filtro }
-        .orEmpty()
+fun PlanContenido(
+    estado: PlanUiState,
+    onSeleccionarPersona: (Long) -> Unit,
+    onCambiarMostrarInactivos: (Boolean) -> Unit,
+    onAlternarActivo: (Habito) -> Unit,
+    onAgregarRecomendacion: (Recomendacion) -> Unit,
+    onReintentar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var pestana by rememberSaveable { mutableIntStateOf(0) }
+    val pestanas = listOf("Mis hábitos", "Recomendaciones")
+    val plan = estado.planSeleccionado
 
     Scaffold(
         modifier = modifier,
@@ -61,8 +88,10 @@ fun PlanScreen(modifier: Modifier = Modifier) {
             })
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { /* TODO segundo momento: formulario de nuevo hábito */ }) {
-                Text("Nuevo hábito")
+            if (pestana == 0) {
+                ExtendedFloatingActionButton(onClick = { /* TODO: formulario de nuevo hábito */ }) {
+                    Text("Nuevo hábito")
+                }
             }
         }
     ) { innerPadding ->
@@ -70,22 +99,96 @@ fun PlanScreen(modifier: Modifier = Modifier) {
             Modifier.padding(innerPadding).padding(horizontal = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SelectorPersona(planes, personaId) { personaId = it }
-            FiltroTipo(filtro) { filtro = it }
+            SelectorPersona(estado.planes, estado.personaSeleccionada, onSeleccionarPersona)
 
-            if (habitos.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No hay hábitos para mostrar")
+            PrimaryTabRow(selectedTabIndex = pestana) {
+                pestanas.forEachIndexed { indice, titulo ->
+                    Tab(
+                        selected = pestana == indice,
+                        onClick = { pestana = indice },
+                        text = { Text(titulo, style = MaterialTheme.typography.titleSmall) }
+                    )
                 }
+            }
+
+            if (pestana == 0) {
+                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo)
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(habitos, key = { it.id }) { habito ->
-                        HabitoCard(habito)
-                    }
-                }
+                PestanaRecomendaciones(estado, onAgregarRecomendacion, onReintentar)
+            }
+        }
+    }
+}
+
+/** Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado. */
+@Composable
+fun PestanaHabitos(
+    estado: PlanUiState,
+    onCambiarMostrarInactivos: (Boolean) -> Unit,
+    onAlternarActivo: (Habito) -> Unit
+) {
+    var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
+    val habitos = estado.habitosVisibles(LocalDate.now())
+        .filter { filtro == null || it.tipo() == filtro }
+
+    FiltroTipo(
+        seleccionado = filtro,
+        onSeleccionar = { filtro = it },
+        mostrarInactivos = estado.mostrarInactivos,
+        onCambiarMostrarInactivos = onCambiarMostrarInactivos
+    )
+
+    when {
+        estado.planes.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
+        habitos.isEmpty() -> EstadoVacio("No hay hábitos para mostrar")
+        else -> LazyColumn(
+            contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(habitos, key = { it.id }) { habito ->
+                HabitoCard(habito, onAlternarActivo = { onAlternarActivo(habito) })
+            }
+        }
+    }
+}
+
+/**
+ * Pestaña "Recomendaciones": lo guardado en la caché de Room, con estados de
+ * carga, error (con Reintentar) y vacío.
+ * Si hay caché y la descarga falla, se muestran ambas cosas: el error arriba y la lista abajo.
+ */
+@Composable
+fun PestanaRecomendaciones(
+    estado: PlanUiState,
+    onAgregar: (Recomendacion) -> Unit,
+    onReintentar: () -> Unit
+) {
+    val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
+    val recomendaciones = estado.recomendaciones
+
+    Text(
+        "Información general de MyHealthfinder (gobierno de EE. UU.). " +
+            "No reemplaza las indicaciones del médico.",
+        style = MaterialTheme.typography.bodySmall
+    )
+
+    when {
+        recomendaciones.isEmpty() && estado.cargando -> EstadoCargando("Buscando recomendaciones…")
+        recomendaciones.isEmpty() && estado.error != null -> EstadoError(estado.error, onReintentar)
+        recomendaciones.isEmpty() -> EstadoVacio("No hay recomendaciones guardadas")
+        else -> LazyColumn(
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (estado.error != null) {
+                item { EstadoError(estado.error, onReintentar) }
+            }
+            items(recomendaciones, key = { it.id }) { recomendacion ->
+                RecomendacionCard(
+                    recomendacion = recomendacion,
+                    yaAgregada = recomendacion.titulo in titulosEnPlan,
+                    onAgregar = { onAgregar(recomendacion) }
+                )
             }
         }
     }
@@ -93,6 +196,19 @@ fun PlanScreen(modifier: Modifier = Modifier) {
 
 @Preview(showBackground = true)
 @Composable
-fun PlanScreenPreview() {
-    Equipo5cuidadosTheme { PlanScreen() }
+private fun PlanContenidoPreview() {
+    Equipo5cuidadosTheme {
+        PlanContenido(
+            estado = PlanUiState(
+                planes = DatosHabitos.planes,
+                personaSeleccionada = 1,
+                recomendaciones = listOf(Recomendacion("25", "Mantenga su corazón sano"))
+            ),
+            onSeleccionarPersona = {},
+            onCambiarMostrarInactivos = {},
+            onAlternarActivo = {},
+            onAgregarRecomendacion = {},
+            onReintentar = {}
+        )
+    }
 }
