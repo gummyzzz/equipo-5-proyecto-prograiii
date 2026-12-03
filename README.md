@@ -25,7 +25,7 @@ Organizar las tareas de cuidado, visualizar quién necesita atención y facilita
 | Área | Pantalla | Funcionalidades | Estado |
 | --- | --- | --- | --- |
 | **1. Personas** | `PersonasScreen` | Consulta de personas cuidadas y cuidadores, roles, notas y contactos; botón para abrir el marcador telefónico. | Disponible en `main` con datos de ejemplo. |
-| **2. Plan de cuidados** | `PlanScreen` | Planes por persona, rutinas, mediciones, seguimientos, filtros, tarjetas desplegables, activar/desactivar hábitos y recomendaciones de salud preventiva (API MyHealthfinder). | MVVM + Room + Retrofit + DataStore (ver [Área 2 — Plan de hábitos](#área-2--plan-de-hábitos)). |
+| **2. Plan de cuidados** | `PlanScreen` | Planes por persona; crear, activar/desactivar y eliminar hábitos (rutinas, mediciones, seguimientos); recomendaciones de salud preventiva con su detalle (API MyHealthfinder). | MVVM + Room + Retrofit + DataStore (ver [Área 2 — Plan de hábitos](#área-2--plan-de-hábitos)). |
 | **3. Medicamentos** | `MedicamentosScreen` | Gestión visual de medicamentos, avisos e inventario. | En desarrollo, en el [Pull Request #2](https://github.com/gummyzzz/equipo-5-proyecto-prograiii/pull/2); aún no integrado en `main`. |
 | **4. Hoy** | `HoyScreen` | Agenda diaria, filtros por persona, avance, franjas horarias, tareas realizadas, omitidas o pospuestas y validación de mediciones. | En desarrollo, en el [Pull Request #3](https://github.com/gummyzzz/equipo-5-proyecto-prograiii/pull/3); aún no integrado en `main`. |
 
@@ -35,10 +35,21 @@ La navegación principal tiene cuatro pestañas: **Hoy, Plan, Medicamentos y Per
 
 **Responsable:** Adriana Milenka Torrico Cardoso
 
-La pestaña **Plan** muestra el plan de cuidados de cada persona en dos pestañas:
+La pestaña **Plan** muestra el plan de cuidados de cada persona en dos pestañas: **Mis hábitos** y **Recomendaciones**. Las recomendaciones vienen de la API **MyHealthfinder v4** (gobierno de EE. UU., gratuita, sin clave, en español). Son información general: la app no da consejos médicos.
 
-- **Mis hábitos:** rutinas (con pasos), mediciones y seguimientos. Se filtran por tipo, se activan o desactivan con un interruptor y el chip **Mostrar inactivos** deja ver los desactivados.
-- **Recomendaciones:** temas de salud preventiva en español de la API **MyHealthfinder v4** (gobierno de EE. UU., gratuita, sin clave). Cada uno tiene un botón **Agregar a mi plan**, que lo convierte en un hábito de rutina diario a las 09:00. Son información general: la app no da consejos médicos.
+### Funciones
+
+| Función | Cómo se usa | Dónde se guarda |
+| --- | --- | --- |
+| Ver el plan de cada persona | Chips con el nombre del plan; se recuerda la última persona elegida | DataStore |
+| Filtrar hábitos | Chips Todos / Rutina / Medición / Seguimiento y **Mostrar inactivos** | DataStore (mostrar inactivos) |
+| Ver detalles de un hábito | Tocar la tarjeta: descripción, pasos ordenados, rango de valores o formato de respuesta | — |
+| Activar / desactivar | Interruptor **Activo** en cada tarjeta | Room |
+| **Crear un hábito** | Botón **Nuevo hábito**: tipo, título, descripción, frecuencia (todos los días, algunos días, cada N días, una vez), horas y campos del tipo (pasos, rango posible, pregunta y escala). Antes de guardar se revisa con `Habito.validar()` y `aceptaValor()` y se muestran todos los errores juntos | Room |
+| **Eliminar un hábito** | Abrir la tarjeta → **Eliminar hábito** → confirmar. Los pasos se borran solos (`CASCADE`) | Room |
+| Ver recomendaciones | Pestaña **Recomendaciones**; funcionan sin internet con la última copia guardada | Room (caché) |
+| **Leer el detalle de una recomendación** | Tocar la tarjeta o **Leer más**: título y secciones en texto simple (sin HTML). Necesita internet; si falla, muestra **Reintentar** | No se guarda |
+| Agregar una recomendación al plan | **Agregar a mi plan** (en la lista o en el detalle): crea una rutina diaria a las 09:00. Si ya está, el botón dice **Ya está en el plan** | Room |
 
 ### Capas (MVVM)
 
@@ -51,14 +62,15 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
 
 | Capa | Archivos | Qué hace |
 | --- | --- | --- |
-| Vista | `ui/habitos/PlanScreen.kt`, `ui/habitos/HabitoComponentes.kt` | Dibuja el `PlanUiState` y avisa al ViewModel con callbacks. `PlanContenido` no depende del ViewModel y tiene vista previa. |
-| ViewModel | `ui/habitos/PlanViewModel.kt`, `ui/habitos/PlanUiState.kt` | Combina Room, DataStore y el estado de carga en un `StateFlow` (`combine` + `stateIn`). Recibe interfaces por constructor y se crea con `PlanViewModel.Factory`. |
+| Vista | `ui/habitos/PlanScreen.kt`, `HabitoComponentes.kt`, `FormularioHabitoScreen.kt`, `DetalleRecomendacionScreen.kt` | Dibuja el `PlanUiState` y avisa al ViewModel con callbacks. La lista, el formulario y el detalle se alternan con variables de estado (sin librería de navegación). `PlanContenido` no depende del ViewModel y tiene vista previa. |
+| Lógica del formulario | `ui/habitos/FormularioHabito.kt` | `construirHabito()` (Kotlin puro): convierte lo escrito en un `Habito` y junta los errores de lectura, de `validar()` y de `aceptaValor()`. |
+| ViewModel | `ui/habitos/PlanViewModel.kt`, `ui/habitos/PlanUiState.kt` | Combina Room, DataStore y el estado de carga en un `StateFlow` (`combine` + `stateIn`). El detalle de una recomendación va en otro `StateFlow` (`EstadoDetalle`: cargando, listo o error). Recibe interfaces por constructor y se crea con `PlanViewModel.Factory`. |
 | Repositorios | `data/HabitosRepository.kt` + `Impl`, `data/RecomendacionesRepository.kt` + `Impl` | Interfaz + implementación (SOLID, D). Recomendaciones **cache-first**: la pantalla lee de Room y la API solo actualiza Room. |
 | Mapeadores | `data/MapeadoresHabitos.kt` | Convierten DTO ↔ entidad ↔ modelo (`aEntidad()`, `aModelo()`). |
-| Remoto (Retrofit) | `data/remote/MyHealthfinderApiService.kt`, `data/remote/dto/TemasDtos.kt`, `data/remote/RetrofitClient.kt` | `GET itemlist.json?Type=topic&Lang=es`. Errores con `util/Resultado` y `util/llamarApi`. |
+| Remoto (Retrofit) | `data/remote/MyHealthfinderApiService.kt`, `data/remote/dto/TemasDtos.kt`, `data/remote/dto/DetalleTemaDtos.kt`, `data/remote/RetrofitClient.kt` | `GET itemlist.json?Type=topic&Lang=es` (lista) y `GET topicsearch.json?TopicId={id}&Lang=es` (detalle). Errores con `util/Resultado` y `util/llamarApi`; el HTML se limpia con `util/quitarEtiquetasHtml`. |
 | Local (Room) | `data/local/AppDatabase.kt`, `data/local/entity/*`, `data/local/dao/PlanDao.kt`, `HabitoDao.kt`, `RecomendacionDao.kt` | `cuidados.db` v2: `planes_cuidado`, `habitos`, `pasos_rutina` y `recomendaciones_cache` (agregada con `MIGRACION_1_2`). |
 | Preferencias (DataStore) | `data/datastore/PreferenciasPlan.kt` | Recuerda la persona seleccionada y si se muestran los inactivos. |
-| Modelo | `model/Habito.kt`, `model/PlanCuidado.kt`, `model/Programacion.kt`, `model/Recomendacion.kt` | Clases del diagrama. `Habito` es sellada (rutina, medición, seguimiento; medicamento es del área 3). |
+| Modelo | `model/Habito.kt`, `model/PlanCuidado.kt`, `model/Programacion.kt`, `model/Recomendacion.kt`, `model/DetalleRecomendacion.kt` | Clases del diagrama. `Habito` es sellada (rutina, medición, seguimiento; medicamento es del área 3). |
 | Datos de ejemplo | `data/DatosHabitos.kt` | Se guardan en Room la primera vez que se abre la app (`sembrarSiVacio`). |
 
 ### Decisiones de diseño
@@ -68,6 +80,24 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
 - **Fechas y horas como texto ISO** (`"2026-12-03"`, `"09:00"`), sin TypeConverters.
 - **Room vs. DataStore:** Room guarda datos (tablas); DataStore guarda preferencias pequeñas (clave-valor).
 - **Migraciones:** cada tabla nueva sube la versión con su `MIGRACION_X_Y`. Ver [`docs/BASE_COMPARTIDA.md`](docs/BASE_COMPARTIDA.md).
+- **El detalle de una recomendación no se guarda:** es texto largo que cambia en la fuente; se pide en línea cada vez (sin tabla ni migración nueva).
+
+### Pruebas unitarias
+
+Están en `app/src/test/java/com/example/equipo5cuidados/` y usan solo JUnit (sin librerías nuevas):
+
+| Archivo | Qué prueba |
+| --- | --- |
+| `data/MapeadoresHabitosTest.kt` | Ida y vuelta `Habito` → `HabitoEntity` → `Habito` (rutina con pasos, medición, seguimiento); medicamento → `null`; `TemaDto` → `RecomendacionEntity` con `trim()` |
+| `model/ProgramacionTest.kt` | `ocurrenciasEn()` para cada frecuencia y `descripcion()` |
+| `model/HabitoTest.kt` | `validar()` y `aceptaValor()` de cada tipo |
+| `util/LlamarApiTest.kt` | `llamarApi` con `IOException`, `HttpException` y `JsonParseException`; relanza `CancellationException` |
+| `util/TextoHtmlTest.kt` | `quitarEtiquetasHtml()` con listas, enlaces y entidades |
+
+Para correrlas:
+
+- **Terminal** (en la carpeta del proyecto): `./gradlew testDebugUnitTest` (en Windows: `gradlew.bat testDebugUnitTest`). El reporte queda en `app/build/reports/tests/testDebugUnitTest/index.html`.
+- **Android Studio:** clic derecho en la carpeta `app/src/test` → **Run 'Tests in ...'**.
 
 ## Diagrama de clases
 
