@@ -21,6 +21,9 @@ object RetrofitClient {
     /** API MyHealthfinder v4 (área 2 · Plan de hábitos). */
     const val URL_MY_HEALTHFINDER = "https://odphp.health.gov/myhealthfinder/api/v4/"
 
+    /** API Gemini Google (área 1). */
+    const val URL_GEMINI = "https://generativelanguage.googleapis.com/"
+
     /** Cliente HTTP compartido: registro de peticiones y tiempos de espera. */
     private val clienteHttp: OkHttpClient by lazy {
         val registro = HttpLoggingInterceptor().apply {
@@ -47,5 +50,10 @@ object RetrofitClient {
     /** Servicio de MyHealthfinder (área 2): temas de salud preventiva en español. */
     val myHealthfinderApi: MyHealthfinderApiService by lazy {
         crearRetrofit(URL_MY_HEALTHFINDER).create(MyHealthfinderApiService::class.java)
+    }
+
+    /** Servicio de Gemini (área 1): IA generativa para resúmenes y términos médicos. */
+    val geminiApi: GeminiApiService by lazy {
+        crearRetrofit(URL_GEMINI).create(GeminiApiService::class.java)
     }
 }

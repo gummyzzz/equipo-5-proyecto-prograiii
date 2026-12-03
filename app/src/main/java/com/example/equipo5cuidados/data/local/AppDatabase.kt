@@ -7,10 +7,13 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.equipo5cuidados.data.local.dao.HabitoDao
+import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.dao.PlanDao
 import com.example.equipo5cuidados.data.local.dao.RecomendacionDao
+import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
+import com.example.equipo5cuidados.data.local.entity.PersonaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
 import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
 
@@ -41,12 +44,18 @@ import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
         PlanCuidadoEntity::class,
         HabitoEntity::class,
         PasoRutinaEntity::class,
-        RecomendacionEntity::class
+        RecomendacionEntity::class,
+        // Área 1 · Personas y contactos
+        PersonaEntity::class,
+        ContactoEmergenciaEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
+
+    /** Personas y contactos de emergencia (área 1). */
+    abstract fun personaDao(): PersonaDao
 
     /** Planes de cuidado (área 2). */
     abstract fun planDao(): PlanDao
@@ -80,6 +89,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * De la versión 2 a la 3: agrega las tablas `personas` y `contactos_emergencia` (área 1).
+         */
+        private val MIGRACION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `personas` (" +
+                        "`id` INTEGER NOT NULL, " +
+                        "`nombre` TEXT NOT NULL, " +
+                        "`telefono` TEXT NOT NULL, " +
+                        "`fotoUri` TEXT, " +
+                        "`esCuidador` INTEGER NOT NULL, " +
+                        "`rolCuidador` TEXT, " +
+                        "`pinHash` TEXT, " +
+                        "`cuidadorActivo` INTEGER NOT NULL, " +
+                        "`esPersonaCuidada` INTEGER NOT NULL, " +
+                        "`colorPerfil` TEXT, " +
+                        "`notas` TEXT, " +
+                        "`consentimientoRegistrado` INTEGER NOT NULL, " +
+                        "`cuidadoPorIds` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `contactos_emergencia` (" +
+                        "`id` INTEGER NOT NULL, " +
+                        "`personaCuidadaId` INTEGER NOT NULL, " +
+                        "`nombre` TEXT NOT NULL, " +
+                        "`telefono` TEXT NOT NULL, " +
+                        "`parentesco` TEXT NOT NULL, " +
+                        "`esPrincipal` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`personaCuidadaId`) REFERENCES `personas`(`id`) ON DELETE CASCADE)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_contactos_emergencia_personaCuidadaId` ON `contactos_emergencia` (`personaCuidadaId`)"
+                )
+            }
+        }
+
         /** Devuelve la única instancia de la base; la crea la primera vez. */
         fun obtener(context: Context): AppDatabase =
             instancia ?: synchronized(this) {
@@ -88,7 +136,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     NOMBRE
                 )
-                    .addMigrations(MIGRACION_1_2)
+                    .addMigrations(MIGRACION_1_2, MIGRACION_2_3)
                     // Solo red de seguridad (ver KDoc de la clase).
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
