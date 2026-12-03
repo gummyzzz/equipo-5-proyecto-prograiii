@@ -17,12 +17,14 @@ import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -49,6 +51,7 @@ class PlanViewModel(
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
     private val cargando = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
+    private val textoBusqueda = MutableStateFlow("")
     private val _detalle = MutableStateFlow<EstadoDetalle?>(null)
 
     /** Descarga del detalle en curso; se cancela si se cierra o se abre otro detalle. */
@@ -61,14 +64,17 @@ class PlanViewModel(
     val detalle: StateFlow<EstadoDetalle?> = _detalle.asStateFlow()
 
     /** Estado de la pantalla, siempre actualizado. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<PlanUiState> =
         combine(
             habitosRepositorio.observarPlanes(),
-            recomendacionesRepositorio.observarRecomendaciones(),
+            textoBusqueda.flatMapLatest { recomendacionesRepositorio.buscarRecomendaciones(it) },
             preferencias.personaSeleccionada,
             preferencias.mostrarInactivos,
-            combine(cargando, error) { estaCargando, mensaje -> estaCargando to mensaje }
-        ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje) ->
+            combine(cargando, error, textoBusqueda) { estaCargando, mensaje, texto ->
+                Triple(estaCargando, mensaje, texto)
+            }
+        ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje, texto) ->
             // La persona guardada se usa aunque no tenga plan; si ya no es una persona
             // cuidada (o nunca se eligió una), se muestra la primera.
             val personaValida = persona?.takeIf { id -> personas.any { it.id == id } }
@@ -77,6 +83,7 @@ class PlanViewModel(
                 planes = planes,
                 personaSeleccionada = personaValida ?: personas.firstOrNull()?.id,
                 recomendaciones = recomendaciones,
+                textoBusqueda = texto,
                 cargando = estaCargando,
                 error = mensaje,
                 mostrarInactivos = inactivos
@@ -101,6 +108,11 @@ class PlanViewModel(
     /** Muestra u oculta los hábitos desactivados y lo guarda en DataStore. */
     fun cambiarMostrarInactivos(mostrar: Boolean) {
         viewModelScope.launch { preferencias.cambiarMostrarInactivos(mostrar) }
+    }
+
+    /** Filtra las recomendaciones guardadas por [texto] (sin usar internet). */
+    fun buscar(texto: String) {
+        textoBusqueda.value = texto
     }
 
     /** Activa el [habito] si está desactivado, o lo desactiva si está activo. Se guarda en Room. */

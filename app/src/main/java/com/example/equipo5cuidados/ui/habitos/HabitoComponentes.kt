@@ -21,8 +21,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,11 +36,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.equipo5cuidados.R
 import com.example.equipo5cuidados.data.DatosHabitos
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoMedicion
@@ -228,6 +233,42 @@ fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancel
 }
 
 /**
+ * Campo de búsqueda para filtrar las recomendaciones guardadas en Room.
+ * Tiene ícono de lupa a la izquierda y botón para borrar cuando hay texto.
+ */
+@Composable
+fun BuscadorRecomendaciones(
+    texto: String,
+    onCambiarTexto: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = texto,
+        onValueChange = onCambiarTexto,
+        label = { Text("Buscar recomendación") },
+        placeholder = { Text("Ej. corazón, caminar, dormir…") },
+        singleLine = true,
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_buscar),
+                contentDescription = null
+            )
+        },
+        trailingIcon = {
+            if (texto.isNotEmpty()) {
+                IconButton(onClick = { onCambiarTexto("") }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_cerrar),
+                        contentDescription = "Borrar búsqueda"
+                    )
+                }
+            }
+        },
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+/**
  * Tarjeta de una recomendación de MyHealthfinder con su botón "Agregar a mi plan".
  * Al tocar la tarjeta o "Leer más" se abre el detalle ([onAbrir]).
  *
@@ -341,4 +382,10 @@ private fun ConfirmarEliminacionDialogPreview() {
 @Composable
 private fun EstadoCargandoPreview() {
     Equipo5cuidadosTheme { EstadoCargando("Buscando recomendaciones…") }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun BuscadorRecomendacionesPreview() {
+    Equipo5cuidadosTheme { BuscadorRecomendaciones(texto = "corazón", onCambiarTexto = {}) }
 }

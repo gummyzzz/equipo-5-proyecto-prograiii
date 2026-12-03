@@ -96,6 +96,7 @@ fun PlanScreen(
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
         onEliminarHabito = viewModel::eliminarHabito,
+        onBuscarRecomendaciones = viewModel::buscar,
         onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
         onAbrirRecomendacion = viewModel::abrirDetalle,
         onReintentar = viewModel::actualizarRecomendaciones,
@@ -116,6 +117,7 @@ fun PlanContenido(
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
     onEliminarHabito: (Long) -> Unit,
+    onBuscarRecomendaciones: (String) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
     onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
@@ -168,7 +170,13 @@ fun PlanContenido(
             if (pestana == 0) {
                 PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
             } else {
-                PestanaRecomendaciones(estado, onAgregarRecomendacion, onAbrirRecomendacion, onReintentar)
+                PestanaRecomendaciones(
+                    estado,
+                    onBuscarRecomendaciones,
+                    onAgregarRecomendacion,
+                    onAbrirRecomendacion,
+                    onReintentar
+                )
             }
         }
     }
@@ -231,13 +239,14 @@ fun PestanaHabitos(
 }
 
 /**
- * Pestaña "Recomendaciones": lo guardado en la caché de Room, con estados de
- * carga, error (con Reintentar) y vacío.
+ * Pestaña "Recomendaciones": buscador local y lista de lo guardado en Room, con estados de
+ * carga, error (con Reintentar), sin resultados y vacío.
  * Si hay caché y la descarga falla, se muestran ambas cosas: el error arriba y la lista abajo.
  */
 @Composable
 fun PestanaRecomendaciones(
     estado: PlanUiState,
+    onBuscar: (String) -> Unit,
     onAgregar: (Recomendacion) -> Unit,
     onAbrir: (Recomendacion) -> Unit,
     onReintentar: () -> Unit
@@ -251,7 +260,14 @@ fun PestanaRecomendaciones(
         style = MaterialTheme.typography.bodySmall
     )
 
+    BuscadorRecomendaciones(
+        texto = estado.textoBusqueda,
+        onCambiarTexto = onBuscar
+    )
+
     when {
+        recomendaciones.isEmpty() && estado.textoBusqueda.isNotBlank() ->
+            EstadoVacio("No hay recomendaciones con «${estado.textoBusqueda.trim()}»")
         recomendaciones.isEmpty() && estado.cargando -> EstadoCargando("Buscando recomendaciones…")
         recomendaciones.isEmpty() && estado.error != null -> EstadoError(estado.error, onReintentar)
         recomendaciones.isEmpty() -> EstadoVacio("No hay recomendaciones guardadas")
@@ -292,6 +308,7 @@ private fun PlanContenidoPreview() {
             onCambiarMostrarInactivos = {},
             onAlternarActivo = {},
             onEliminarHabito = {},
+            onBuscarRecomendaciones = {},
             onAgregarRecomendacion = {},
             onAbrirRecomendacion = {},
             onReintentar = {}
@@ -317,6 +334,7 @@ private fun PlanContenidoSinPlanPreview() {
             onCambiarMostrarInactivos = {},
             onAlternarActivo = {},
             onEliminarHabito = {},
+            onBuscarRecomendaciones = {},
             onAgregarRecomendacion = {},
             onAbrirRecomendacion = {},
             onReintentar = {}
