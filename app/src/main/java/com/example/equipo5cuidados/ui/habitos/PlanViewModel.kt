@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.equipo5cuidados.data.DatosPersonas
 import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.HabitosRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
@@ -41,7 +42,8 @@ import kotlinx.coroutines.launch
 class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
-    private val preferencias: PreferenciasPlan
+    private val preferencias: PreferenciasPlan,
+    private val personas: List<PersonaDelPlan>
 ) : ViewModel() {
 
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
@@ -67,11 +69,13 @@ class PlanViewModel(
             preferencias.mostrarInactivos,
             combine(cargando, error) { estaCargando, mensaje -> estaCargando to mensaje }
         ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje) ->
-            // Si no hay persona guardada (o ya no tiene plan), se muestra el primer plan.
-            val personaValida = persona?.takeIf { id -> planes.any { it.personaId == id } }
+            // La persona guardada se usa aunque no tenga plan; si ya no es una persona
+            // cuidada (o nunca se eligió una), se muestra la primera.
+            val personaValida = persona?.takeIf { id -> personas.any { it.id == id } }
             PlanUiState(
+                personas = personas,
                 planes = planes,
-                personaSeleccionada = personaValida ?: planes.firstOrNull()?.personaId,
+                personaSeleccionada = personaValida ?: personas.firstOrNull()?.id,
                 recomendaciones = recomendaciones,
                 cargando = estaCargando,
                 error = mensaje,
@@ -106,19 +110,27 @@ class PlanViewModel(
         }
     }
 
-    /** Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada. */
+    /**
+     * Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada.
+     * Si la persona todavía no tiene plan, primero se crea.
+     */
     fun agregarDesdeRecomendacion(recomendacion: Recomendacion) {
-        val plan = uiState.value.planSeleccionado ?: return
+        val persona = uiState.value.personaActual ?: return
         viewModelScope.launch {
-            habitosRepositorio.agregarDesdeRecomendacion(plan.id, recomendacion)
+            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
+            habitosRepositorio.agregarDesdeRecomendacion(planId, recomendacion)
         }
     }
 
-    /** Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada. */
+    /**
+     * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
+     * Si la persona todavía no tiene plan, primero se crea.
+     */
     fun agregarHabito(habito: Habito) {
-        val plan = uiState.value.planSeleccionado ?: return
+        val persona = uiState.value.personaActual ?: return
         viewModelScope.launch {
-            habitosRepositorio.agregarHabito(plan.id, habito)
+            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
+            habitosRepositorio.agregarHabito(planId, habito)
         }
     }
 
@@ -171,7 +183,8 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * y las preferencias con DataStore.
+         * las preferencias con DataStore y la lista de personas cuidadas leyendo
+         * `DatosPersonas` (área 1, solo lectura).
          * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
@@ -184,7 +197,10 @@ class PlanViewModel(
                         RetrofitClient.myHealthfinderApi,
                         db.recomendacionDao()
                     ),
-                    preferencias = PreferenciasPlan(app)
+                    preferencias = PreferenciasPlan(app),
+                    personas = DatosPersonas.personasCuidadas().mapNotNull {
+                        it.aPersonaDelPlan(DatosPersonas::buscar)
+                    }
                 )
             }
         }

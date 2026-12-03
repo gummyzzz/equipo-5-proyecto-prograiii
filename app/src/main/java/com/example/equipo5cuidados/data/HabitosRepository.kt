@@ -39,4 +39,11 @@ interface HabitosRepository {
 
     /** Borra el hábito [habitoId] y, si es una rutina, también sus pasos. */
     suspend fun eliminarHabito(habitoId: Long)
+
+    /**
+     * Devuelve el id del plan de la persona [personaId]. Si todavía no tiene plan,
+     * crea uno vacío ("Plan de <nombre>") en Room y devuelve su id.
+     * Se usa justo antes de agregar el primer hábito o recomendación de una persona.
+     */
+    suspend fun obtenerOCrearPlan(personaId: Long, nombrePersona: String): Long
 }

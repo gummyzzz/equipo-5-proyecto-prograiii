@@ -27,4 +27,8 @@ interface PlanDao {
     /** Cuántos planes hay guardados (sirve para saber si hay que sembrar datos de ejemplo). */
     @Query("SELECT COUNT(*) FROM planes_cuidado")
     suspend fun contarPlanes(): Int
+
+    /** El plan de la persona [personaId], o null si todavía no tiene uno. */
+    @Query("SELECT * FROM planes_cuidado WHERE personaId = :personaId LIMIT 1")
+    suspend fun buscarPorPersona(personaId: Long): PlanCuidadoEntity?
 }

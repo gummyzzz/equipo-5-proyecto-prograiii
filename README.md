@@ -45,7 +45,7 @@ La pestaña **Plan** muestra el plan de cuidados de cada persona en dos pestaña
 
 | Función | Cómo se usa | Dónde se guarda |
 | --- | --- | --- |
-| Ver el plan de cada persona | Chips con el nombre del plan; se recuerda la última persona elegida | DataStore |
+| Ver el plan de cada persona | Chips con las personas **cuidadas** del área 1 (`DatosPersonas.personasCuidadas()`, solo lectura) y debajo "Cuidada por: …". Si una persona no tiene plan, se ve su lista vacía; su plan ("Plan de <nombre>") se crea al agregarle el primer hábito o recomendación. Se recuerda la última persona elegida | DataStore (persona) y Room (plan) |
 | Filtrar hábitos | Chips Todos / Rutina / Medición / Seguimiento y **Mostrar inactivos** | DataStore (mostrar inactivos) |
 | Ver detalles de un hábito | Tocar la tarjeta: descripción, pasos ordenados, rango de valores o formato de respuesta | — |
 | Activar / desactivar | Interruptor **Activo** en cada tarjeta | Room |
