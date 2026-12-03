@@ -10,3 +10,7 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Gson lee los DTO por reflexión: R8 no debe renombrar ni borrar sus campos.
+-keep class com.example.equipo5cuidados.data.remote.dto.** { *; }
+-keepattributes Signature, *Annotation*
