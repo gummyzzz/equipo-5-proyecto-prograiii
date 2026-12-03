@@ -19,15 +19,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,10 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.equipo5cuidados.data.DatosMedicamentos
+import com.example.equipo5cuidados.data.MedicamentosCacheRepository
+import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.local.entity.MedicamentoCacheEntity
+import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.HabitoMedicamento
+import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -50,12 +59,26 @@ import java.time.LocalDate
 fun MedicamentosScreen(
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val repositorioCache = remember(context) {
+        val db = AppDatabase.obtener(context)
+        MedicamentosCacheRepository(
+            api = RetrofitClient.cimaApi,
+            dao = db.medicamentoCacheDao()
+        )
+    }
+    val medicamentosEnCache by repositorioCache.observarCache().collectAsState(initial = emptyList())
+
     val medicamentos = remember {
         mutableStateListOf<HabitoMedicamento>().apply {
             addAll(DatosMedicamentos.medicamentosIniciales)
         }
     }
     var soloStockBajo by remember { mutableStateOf(false) }
+    var consultaCima by remember { mutableStateOf("losartan") }
+    var cargandoCima by remember { mutableStateOf(false) }
+    var estadoCima by remember { mutableStateOf<String?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -78,97 +101,202 @@ fun MedicamentosScreen(
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = { soloStockBajo = !soloStockBajo }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
                 ) {
-                    Text(if (soloStockBajo) "Mostrar todos" else "Solo stock bajo")
-                }
-
-                val cantidadStockBajo = medicamentos.count {
-                    it.inventario?.estaBajo(it.cantidadPorToma) == true
-                }
-                Text(
-                    text = "Alertas stock: $cantidadStockBajo",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (cantidadStockBajo > 0) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Consulta CIMA (AEMPS) · Caché Room",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Información de referencia, verifique con su farmacéutico.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = consultaCima,
+                                onValueChange = { consultaCima = it },
+                                label = { Text("Principio activo o nombre") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                enabled = !cargandoCima,
+                                onClick = {
+                                    val termino = consultaCima.trim()
+                                    if (termino.isBlank()) {
+                                        estadoCima = "Escribe un término para buscar en CIMA."
+                                        return@Button
+                                    }
+                                    cargandoCima = true
+                                    estadoCima = null
+                                    scope.launch {
+                                        when (val res = repositorioCache.sincronizarPorNombre(termino)) {
+                                            is Resultado.Exito -> {
+                                                estadoCima = "Guardados ${res.datos} registros en caché local."
+                                            }
+                                            is Resultado.Error -> {
+                                                estadoCima = res.mensaje
+                                            }
+                                        }
+                                        cargandoCima = false
+                                    }
+                                }
+                            ) {
+                                if (cargandoCima) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text("Buscar")
+                                }
+                            }
+                        }
+                        if (estadoCima != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = estadoCima.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-                )
+                }
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(listaVisible, key = { it.id }) { med ->
-                    MedicamentoCard(
-                        medicamento = med,
-                        onRegistrarToma = {
-                            val invActual = med.inventario
-                            if (invActual == null) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("${med.nombre} no tiene inventario asignado")
-                                }
-                                return@MedicamentoCard
-                            }
+            if (medicamentosEnCache.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Guardados en caché (Room · ${medicamentosEnCache.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(
+                    items = medicamentosEnCache.take(8),
+                    key = { "cache_${it.nregistro}" }
+                ) { itemCache ->
+                    MedicamentoCacheCard(item = itemCache)
+                }
+            }
 
-                            val dosisDisp = invActual.dosisRestantes(med.cantidadPorToma)
-                            if (dosisDisp <= 0) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Sin stock suficiente de ${med.nombre}")
-                                }
-                                return@MedicamentoCard
-                            }
-
-                            val idx = medicamentos.indexOfFirst { it.id == med.id }
-                            if (idx != -1) {
-                                val nuevoInventario = invActual.descontar(med.cantidadPorToma)
-                                medicamentos[idx] = med.copy(inventario = nuevoInventario)
-                                val alertaExtra = if (nuevoInventario.estaBajo(med.cantidadPorToma)) {
-                                    " · ¡Stock bajo!"
-                                } else {
-                                    ""
-                                }
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Toma registrada: ${med.nombre}$alertaExtra"
-                                    )
-                                }
-                            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (soloStockBajo) {
+                            "Medicamentos con stock bajo (${listaVisible.size})"
+                        } else {
+                            "Mis medicamentos (${listaVisible.size})"
                         },
-                        onReponer = {
-                            val invActual = med.inventario ?: return@MedicamentoCard
-                            val idx = medicamentos.indexOfFirst { it.id == med.id }
-                            if (idx != -1) {
-                                val cantidadReposicion = med.cantidadPorToma * 5.0
-                                val nuevoInventario = invActual.reponer(cantidadReposicion)
-                                medicamentos[idx] = med.copy(inventario = nuevoInventario)
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedButton(
+                        onClick = { soloStockBajo = !soloStockBajo }
+                    ) {
+                        Text(if (soloStockBajo) "Ver todos" else "Solo stock bajo")
+                    }
+                }
+            }
+
+            items(
+                items = listaVisible,
+                key = { it.id }
+            ) { medicamento ->
+                MedicamentoCard(
+                    medicamento = medicamento,
+                    onRegistrarToma = {
+                        val indice = medicamentos.indexOfFirst { it.id == medicamento.id }
+                        if (indice >= 0) {
+                            val actual = medicamentos[indice]
+                            val inventarioActual = actual.inventario
+                            val nuevoInventario = inventarioActual?.registrarConsumo(actual.cantidadPorToma)
+                            medicamentos[indice] = actual.copy(
+                                ultimaFechaRegistro = LocalDate.now(),
+                                inventario = nuevoInventario
+                            )
+                            scope.launch {
+                                val mensaje = if (nuevoInventario != null && nuevoInventario.estaBajo(actual.cantidadPorToma)) {
+                                    "Toma registrada de ${actual.nombre}. Stock bajo: quedan ${nuevoInventario.cantidadDisponible} ${actual.unidad}."
+                                } else {
+                                    "Toma registrada de ${actual.nombre}."
+                                }
+                                snackbarHostState.showSnackbar(mensaje)
+                            }
+                        }
+                    },
+                    onReponer = {
+                        val indice = medicamentos.indexOfFirst { it.id == medicamento.id }
+                        if (indice >= 0) {
+                            val actual = medicamentos[indice]
+                            val inventarioActual = actual.inventario
+                            if (inventarioActual != null) {
+                                val repuesto = inventarioActual.reponer(5.0)
+                                medicamentos[indice] = actual.copy(inventario = repuesto)
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
-                                        "Repuesto +${cantidadReposicion.toInt()} ${med.unidad} de ${med.nombre}"
+                                        "Se añadieron 5 ${actual.unidad} a ${actual.nombre} (total: ${repuesto.cantidadDisponible})."
                                     )
                                 }
                             }
                         }
-                    )
-                }
+                    }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun MedicamentoCacheCard(item: MedicamentoCacheEntity) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = item.nombre,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "N.º reg: ${item.nregistro} · Lab: ${item.laboratorio ?: "No especificado"}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = if (item.requiereReceta) "Requiere receta médica" else "Sin receta / consultar prospecto",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
         }
     }
 }
@@ -179,13 +307,9 @@ private fun MedicamentoCard(
     onRegistrarToma: () -> Unit,
     onReponer: () -> Unit
 ) {
-    val colorIndicador = remember(medicamento.colorIdentificacion) {
-        parseColorHex(medicamento.colorIdentificacion)
-    }
+    val colorIndicador = parseColorHex(medicamento.colorIdentificacion)
     val inventario = medicamento.inventario
     val stockBajo = inventario?.estaBajo(medicamento.cantidadPorToma) == true
-    val dosisRestantes = inventario?.dosisRestantes(medicamento.cantidadPorToma) ?: 0
-    val vigenteHoy = medicamento.estaVigente(LocalDate.now())
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -193,7 +317,7 @@ private fun MedicamentoCard(
             containerColor = if (stockBajo) {
                 MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                MaterialTheme.colorScheme.surface
             }
         )
     ) {
@@ -211,53 +335,40 @@ private fun MedicamentoCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${medicamento.nombre} · ${medicamento.dosisIndicada}",
+                        text = medicamento.nombre,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = medicamento.programacion.descripcion(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "${medicamento.dosisIndicada} · ${medicamento.cantidadPorToma} ${medicamento.unidad} por toma",
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
-                Text(
-                    text = if (vigenteHoy) "Vigente" else "Inactivo",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (vigenteHoy) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline
-                    }
-                )
             }
 
-            if (medicamento.descripcion.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = medicamento.descripcion,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Frecuencia: ${medicamento.frecuencia.descripcionCorta()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             if (inventario != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val textoStock = if (stockBajo) {
+                    "Stock disponible: ${inventario.cantidadDisponible} ${medicamento.unidad} (Stock bajo)"
+                } else {
+                    "Stock disponible: ${inventario.cantidadDisponible} ${medicamento.unidad}"
+                }
                 Text(
-                    text = "Disponible: ${inventario.cantidadDisponible} ${medicamento.unidad} ($dosisRestantes tomas) · Umbral: ${inventario.umbralDosis}",
+                    text = textoStock,
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (stockBajo) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (stockBajo) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (stockBajo) {
                         MaterialTheme.colorScheme.error
                     } else {
-                        MaterialTheme.colorScheme.onSurface
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                )
-            } else {
-                Text(
-                    text = "Sin inventario registrado",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
