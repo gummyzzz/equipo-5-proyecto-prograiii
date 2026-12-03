@@ -1,15 +1,20 @@
 package com.example.equipo5cuidados.ui.habitos
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -35,6 +40,9 @@ import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
 import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
 import java.time.LocalDate
+
+/** Filtros locales en la pestaña Recomendaciones. */
+private enum class FiltroRecomendacion { TODAS, GUARDADAS, SIN_LEER }
 
 /**
  * Pantalla PLAN (área 2). La llama MainActivity con `PlanScreen(modifier)`.
@@ -69,6 +77,8 @@ fun PlanScreen(
             onAgregar = { viewModel.agregarDesdeRecomendacion(recomendacion) },
             onReintentar = viewModel::reintentarDetalle,
             onVolver = viewModel::cerrarDetalle,
+            guardada = recomendacion.id in estado.recomendacionesGuardadas,
+            onAlternarGuardada = { viewModel.alternarRecomendacionGuardada(recomendacion.id) },
             modifier = modifier
         )
         return
@@ -99,6 +109,8 @@ fun PlanScreen(
         onBuscarRecomendaciones = viewModel::buscar,
         onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
         onAbrirRecomendacion = viewModel::abrirDetalle,
+        onAlternarGuardada = viewModel::alternarRecomendacionGuardada,
+        onAlternarLeida = viewModel::alternarRecomendacionLeida,
         onReintentar = viewModel::actualizarRecomendaciones,
         modifier = modifier
     )
@@ -121,7 +133,9 @@ fun PlanContenido(
     onAgregarRecomendacion: (Recomendacion) -> Unit,
     onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAlternarGuardada: (String) -> Unit = {},
+    onAlternarLeida: (String) -> Unit = {}
 ) {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
@@ -156,6 +170,10 @@ fun PlanContenido(
         ) {
             SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
             persona?.let { CuidadaPor(it.cuidadoPor) }
+            if (persona != null) {
+                ResumenPlanCard(estado.resumenPlan(LocalDate.now()))
+            }
+            TarjetaHitosCuidador(estado.hitos)
 
             PrimaryTabRow(selectedTabIndex = pestana) {
                 pestanas.forEachIndexed { indice, titulo ->
@@ -171,11 +189,13 @@ fun PlanContenido(
                 PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
             } else {
                 PestanaRecomendaciones(
-                    estado,
-                    onBuscarRecomendaciones,
-                    onAgregarRecomendacion,
-                    onAbrirRecomendacion,
-                    onReintentar
+                    estado = estado,
+                    onBuscar = onBuscarRecomendaciones,
+                    onAgregar = onAgregarRecomendacion,
+                    onAbrir = onAbrirRecomendacion,
+                    onAlternarGuardada = onAlternarGuardada,
+                    onAlternarLeida = onAlternarLeida,
+                    onReintentar = onReintentar
                 )
             }
         }
@@ -239,8 +259,8 @@ fun PestanaHabitos(
 }
 
 /**
- * Pestaña "Recomendaciones": buscador local y lista de lo guardado en Room, con estados de
- * carga, error (con Reintentar), sin resultados y vacío.
+ * Pestaña "Recomendaciones": buscador local, filtros (Todas / Guardadas / Sin leer),
+ * recomendación destacada del día y lista guardada en Room.
  * Si hay caché y la descarga falla, se muestran ambas cosas: el error arriba y la lista abajo.
  */
 @Composable
@@ -249,10 +269,26 @@ fun PestanaRecomendaciones(
     onBuscar: (String) -> Unit,
     onAgregar: (Recomendacion) -> Unit,
     onAbrir: (Recomendacion) -> Unit,
-    onReintentar: () -> Unit
+    onReintentar: () -> Unit,
+    onAlternarGuardada: (String) -> Unit = {},
+    onAlternarLeida: (String) -> Unit = {}
 ) {
+    var filtro by rememberSaveable { mutableStateOf(FiltroRecomendacion.TODAS) }
     val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
-    val recomendaciones = estado.recomendaciones
+    val base = estado.recomendaciones
+    val recomendacionDelDia = if (
+        estado.textoBusqueda.isBlank() && filtro == FiltroRecomendacion.TODAS
+    ) {
+        estado.recomendacionDelDia
+    } else {
+        null
+    }
+
+    val recomendaciones = when (filtro) {
+        FiltroRecomendacion.TODAS -> base
+        FiltroRecomendacion.GUARDADAS -> base.filter { it.id in estado.recomendacionesGuardadas }
+        FiltroRecomendacion.SIN_LEER -> base.filter { it.id !in estado.recomendacionesLeidas }
+    }
 
     Text(
         "Información general de MyHealthfinder (gobierno de EE. UU.). " +
@@ -265,12 +301,40 @@ fun PestanaRecomendaciones(
         onCambiarTexto = onBuscar
     )
 
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = filtro == FiltroRecomendacion.TODAS,
+            onClick = { filtro = FiltroRecomendacion.TODAS },
+            label = { Text("Todas") },
+            modifier = Modifier.heightIn(min = 48.dp)
+        )
+        FilterChip(
+            selected = filtro == FiltroRecomendacion.GUARDADAS,
+            onClick = { filtro = FiltroRecomendacion.GUARDADAS },
+            label = { Text("Guardadas (${estado.recomendacionesGuardadas.size})") },
+            modifier = Modifier.heightIn(min = 48.dp)
+        )
+        FilterChip(
+            selected = filtro == FiltroRecomendacion.SIN_LEER,
+            onClick = { filtro = FiltroRecomendacion.SIN_LEER },
+            label = { Text("Sin leer") },
+            modifier = Modifier.heightIn(min = 48.dp)
+        )
+    }
+
     when {
-        recomendaciones.isEmpty() && estado.textoBusqueda.isNotBlank() ->
+        base.isEmpty() && estado.textoBusqueda.isNotBlank() ->
             EstadoVacio("No hay recomendaciones con «${estado.textoBusqueda.trim()}»")
-        recomendaciones.isEmpty() && estado.cargando -> EstadoCargando("Buscando recomendaciones…")
-        recomendaciones.isEmpty() && estado.error != null -> EstadoError(estado.error, onReintentar)
-        recomendaciones.isEmpty() -> EstadoVacio("No hay recomendaciones guardadas")
+        base.isEmpty() && estado.cargando -> EstadoCargando("Buscando recomendaciones…")
+        base.isEmpty() && estado.error != null -> EstadoError(estado.error, onReintentar)
+        base.isEmpty() -> EstadoVacio("No hay recomendaciones guardadas")
+        recomendaciones.isEmpty() && filtro == FiltroRecomendacion.GUARDADAS ->
+            EstadoVacio("Todavía no guardaste recomendaciones para leer después.")
+        recomendaciones.isEmpty() && filtro == FiltroRecomendacion.SIN_LEER ->
+            EstadoVacio("Ya marcaste todas estas recomendaciones como leídas.")
         else -> LazyColumn(
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -278,12 +342,29 @@ fun PestanaRecomendaciones(
             if (estado.error != null) {
                 item { EstadoError(estado.error, onReintentar) }
             }
+            if (recomendacionDelDia != null) {
+                item(key = "del_dia_${recomendacionDelDia.id}") {
+                    RecomendacionDelDiaCard(
+                        recomendacion = recomendacionDelDia,
+                        yaAgregada = recomendacionDelDia.titulo in titulosEnPlan,
+                        guardada = recomendacionDelDia.id in estado.recomendacionesGuardadas,
+                        leida = recomendacionDelDia.id in estado.recomendacionesLeidas,
+                        onAgregar = { onAgregar(recomendacionDelDia) },
+                        onAbrir = { onAbrir(recomendacionDelDia) },
+                        onAlternarGuardada = { onAlternarGuardada(recomendacionDelDia.id) }
+                    )
+                }
+            }
             items(recomendaciones, key = { it.id }) { recomendacion ->
                 RecomendacionCard(
                     recomendacion = recomendacion,
                     yaAgregada = recomendacion.titulo in titulosEnPlan,
                     onAgregar = { onAgregar(recomendacion) },
-                    onAbrir = { onAbrir(recomendacion) }
+                    onAbrir = { onAbrir(recomendacion) },
+                    guardada = recomendacion.id in estado.recomendacionesGuardadas,
+                    leida = recomendacion.id in estado.recomendacionesLeidas,
+                    onAlternarGuardada = { onAlternarGuardada(recomendacion.id) },
+                    onAlternarLeida = { onAlternarLeida(recomendacion.id) }
                 )
             }
         }

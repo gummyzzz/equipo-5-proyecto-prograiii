@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -269,23 +273,216 @@ fun BuscadorRecomendaciones(
 }
 
 /**
- * Tarjeta de una recomendación de MyHealthfinder con su botón "Agregar a mi plan".
- * Al tocar la tarjeta o "Leer más" se abre el detalle ([onAbrir]).
+ * Tarjeta compacta con el resumen amable del plan actual debajo de "Cuidada por".
+ */
+@Composable
+fun ResumenPlanCard(resumen: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = resumen,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
+}
+
+/**
+ * Tarjeta colapsable con los logros simples del cuidador (sin presión ni castigos).
+ * Empieza cerrada para no quitar espacio a la lista; al tocarla se despliega.
+ */
+@Composable
+fun TarjetaHitosCuidador(hitos: List<HitoCuidador>, modifier: Modifier = Modifier) {
+    if (hitos.isEmpty()) return
+    var expandida by rememberSaveable { mutableStateOf(false) }
+    val completados = hitos.count { it.completado }
+
+    Card(modifier = modifier.fillMaxWidth().clickable { expandida = !expandida }) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Logros del cuidador · $completados de ${hitos.size}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (expandida) "Ocultar ▴" else "Ver ▾",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            AnimatedVisibility(visible = expandida) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider()
+                    hitos.forEach { hito ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = if (hito.completado) "✓" else "○",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hito.completado) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = hito.titulo,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = hito.descripcion,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = hito.detalleProgreso,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hito.completado) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tarjeta destacada arriba de la pestaña Recomendaciones con el tema elegido para hoy
+ * desde la caché local (sin internet).
+ */
+@Composable
+fun RecomendacionDelDiaCard(
+    recomendacion: Recomendacion,
+    yaAgregada: Boolean,
+    guardada: Boolean,
+    leida: Boolean,
+    onAgregar: () -> Unit,
+    onAbrir: () -> Unit,
+    onAlternarGuardada: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth().clickable(onClick = onAbrir),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Recomendación del día",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                val estadoTexto = buildList {
+                    if (guardada) add("★ Guardada")
+                    if (leida) add("✓ Leída")
+                }.joinToString(" · ")
+                if (estadoTexto.isNotEmpty()) {
+                    Text(
+                        text = estadoTexto,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Text(
+                text = recomendacion.titulo,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Leer más")
+                }
+                TextButton(onClick = onAlternarGuardada, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (guardada) "★ Guardada" else "☆ Guardar")
+                }
+            }
+            Button(
+                onClick = onAgregar,
+                enabled = !yaAgregada,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(if (yaAgregada) "Ya está en el plan" else "Agregar a mi plan")
+            }
+        }
+    }
+}
+
+/**
+ * Tarjeta de una recomendación de MyHealthfinder con sus acciones para leer,
+ * guardar para después, marcar como leída y agregar al plan.
  *
  * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecomendacionCard(
     recomendacion: Recomendacion,
     yaAgregada: Boolean,
     onAgregar: () -> Unit,
-    onAbrir: () -> Unit = {}
+    onAbrir: () -> Unit = {},
+    guardada: Boolean = false,
+    leida: Boolean = false,
+    onAlternarGuardada: () -> Unit = {},
+    onAlternarLeida: () -> Unit = {}
 ) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(recomendacion.titulo, style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Leer más")
+
+            val marcas = buildList {
+                if (guardada) add("★ Guardada para leer después")
+                if (leida) add("✓ Ya leída")
+            }
+            if (marcas.isNotEmpty()) {
+                Text(
+                    text = marcas.joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Leer más")
+                }
+                TextButton(onClick = onAlternarGuardada, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (guardada) "Quitar guardada" else "Guardar")
+                }
+                TextButton(onClick = onAlternarLeida, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (leida) "Desmarcar leída" else "Ya leída")
+                }
             }
             Button(
                 onClick = onAgregar,
@@ -388,4 +585,41 @@ private fun EstadoCargandoPreview() {
 @Composable
 private fun BuscadorRecomendacionesPreview() {
     Equipo5cuidadosTheme { BuscadorRecomendaciones(texto = "corazón", onCambiarTexto = {}) }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ResumenPlanCardPreview() {
+    Equipo5cuidadosTheme {
+        ResumenPlanCard("3 hábitos activos hoy · 1 rutina · 1 medición · 1 seguimiento")
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TarjetaHitosCuidadorPreview() {
+    Equipo5cuidadosTheme {
+        TarjetaHitosCuidador(
+            listOf(
+                HitoCuidador("1", "Primer paso", "Crear tu primer hábito desde cero.", true, "Logrado"),
+                HitoCuidador("2", "Cuidador informado", "Leer 3 recomendaciones y agregar 1.", false, "1/3 leídas")
+            )
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun RecomendacionDelDiaCardPreview() {
+    Equipo5cuidadosTheme {
+        RecomendacionDelDiaCard(
+            recomendacion = Recomendacion("25", "Mantenga su corazón sano"),
+            yaAgregada = false,
+            guardada = true,
+            leida = false,
+            onAgregar = {},
+            onAbrir = {},
+            onAlternarGuardada = {}
+        )
+    }
 }

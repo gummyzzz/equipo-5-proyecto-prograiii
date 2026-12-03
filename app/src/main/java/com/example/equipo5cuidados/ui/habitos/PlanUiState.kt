@@ -15,6 +15,10 @@ import java.time.LocalDate
  * @property personaSeleccionada persona cuyo plan se está viendo.
  * @property recomendaciones recomendaciones guardadas en la caché (vienen de Room).
  * @property textoBusqueda texto escrito en el buscador de recomendaciones.
+ * @property recomendacionDelDia tema destacado del día elegido desde la caché local.
+ * @property recomendacionesLeidas ids de recomendaciones marcadas como leídas.
+ * @property recomendacionesGuardadas ids de recomendaciones guardadas para leer después.
+ * @property hitos logros simples del cuidador calculados con Room y DataStore.
  * @property cargando true mientras se descargan las recomendaciones de la API.
  * @property error mensaje si la última descarga falló; null si salió bien.
  * @property mostrarInactivos si se muestran también los hábitos desactivados.
@@ -25,6 +29,10 @@ data class PlanUiState(
     val personaSeleccionada: Long? = null,
     val recomendaciones: List<Recomendacion> = emptyList(),
     val textoBusqueda: String = "",
+    val recomendacionDelDia: Recomendacion? = null,
+    val recomendacionesLeidas: Set<String> = emptySet(),
+    val recomendacionesGuardadas: Set<String> = emptySet(),
+    val hitos: List<HitoCuidador> = emptyList(),
     val cargando: Boolean = false,
     val error: String? = null,
     val mostrarInactivos: Boolean = false
@@ -36,6 +44,9 @@ data class PlanUiState(
     /** Plan de la persona seleccionada, o null si todavía no tiene plan. */
     val planSeleccionado: PlanCuidado?
         get() = planes.firstOrNull { it.personaId == personaSeleccionada }
+
+    /** Resumen amable de los hábitos activos hoy para la persona seleccionada. */
+    fun resumenPlan(hoy: LocalDate): String = construirResumenPlan(planSeleccionado, hoy)
 
     /**
      * Hábitos que se muestran en la lista:

@@ -61,6 +61,7 @@ fun FormularioHabitoScreen(
     modifier: Modifier = Modifier
 ) {
     var datos by rememberSaveable { mutableStateOf(FormularioHabitoDatos()) }
+    var plantillaElegida by rememberSaveable { mutableStateOf<String?>(null) }
     var errores by rememberSaveable { mutableStateOf(listOf<String>()) }
 
     Scaffold(
@@ -85,8 +86,18 @@ fun FormularioHabitoScreen(
         ) {
             if (errores.isNotEmpty()) ListaErrores(errores)
 
+            Titulo("Plantillas rápidas")
+            SelectorPlantillas(plantillaElegida) { plantilla ->
+                plantillaElegida = plantilla.nombre
+                datos = plantilla.datos
+                errores = emptyList()
+            }
+
             Titulo("Tipo de hábito")
-            SelectorTipo(datos.tipo) { datos = datos.copy(tipo = it) }
+            SelectorTipo(datos.tipo) {
+                plantillaElegida = null
+                datos = datos.copy(tipo = it)
+            }
 
             CampoTexto("Título", datos.titulo) { datos = datos.copy(titulo = it) }
             CampoTexto("Descripción (opcional)", datos.descripcion) { datos = datos.copy(descripcion = it) }
@@ -159,6 +170,22 @@ private fun CampoTexto(
         keyboardOptions = KeyboardOptions(keyboardType = teclado),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+/** Chips con plantillas comunes para rellenar el formulario con un toque. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SelectorPlantillas(seleccionada: String?, onElegir: (PlantillaHabito) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PLANTILLAS_HABITO.forEach { plantilla ->
+            FilterChip(
+                selected = seleccionada == plantilla.nombre,
+                onClick = { onElegir(plantilla) },
+                label = { Text(plantilla.nombre) },
+                modifier = Modifier.heightIn(min = 48.dp)
+            )
+        }
+    }
 }
 
 /** Chips para elegir Rutina, Medición o Seguimiento (los medicamentos van en su pestaña). */
