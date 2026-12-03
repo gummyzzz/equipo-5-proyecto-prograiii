@@ -1,0 +1,137 @@
+package com.example.equipo5cuidados.ui.habitos
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.equipo5cuidados.data.HabitosRepository
+import com.example.equipo5cuidados.data.HabitosRepositoryImpl
+import com.example.equipo5cuidados.data.RecomendacionesRepository
+import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
+import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.remote.RetrofitClient
+import com.example.equipo5cuidados.model.Habito
+import com.example.equipo5cuidados.model.Recomendacion
+import com.example.equipo5cuidados.util.Resultado
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * ViewModel de la pantalla Plan (área 2), patrón MVVM.
+ *
+ * Recibe los repositorios por **constructor** y como **interfaces** (principio D de SOLID).
+ * No es AndroidViewModel: se crea con [Factory], que arma las implementaciones reales.
+ *
+ * Flujo de datos:
+ * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
+ * - La pantalla llama a las funciones públicas; estas escriben en Room y Room avisa
+ *   del cambio por su Flow. Por eso no hay que actualizar la lista "a mano".
+ */
+class PlanViewModel(
+    private val habitosRepositorio: HabitosRepository,
+    private val recomendacionesRepositorio: RecomendacionesRepository
+) : ViewModel() {
+
+    // Estado propio del ViewModel (lo que no viene de Room).
+    private val personaSeleccionada = MutableStateFlow<Long?>(null)
+    private val mostrarInactivos = MutableStateFlow(false)
+    private val cargando = MutableStateFlow(false)
+    private val error = MutableStateFlow<String?>(null)
+
+    /** Estado de la pantalla, siempre actualizado. */
+    val uiState: StateFlow<PlanUiState> =
+        combine(
+            habitosRepositorio.observarPlanes(),
+            recomendacionesRepositorio.observarRecomendaciones(),
+            personaSeleccionada,
+            mostrarInactivos,
+            combine(cargando, error) { estaCargando, mensaje -> estaCargando to mensaje }
+        ) { planes, recomendaciones, persona, inactivos, (estaCargando, mensaje) ->
+            PlanUiState(
+                planes = planes,
+                // Si todavía no se eligió a nadie, se muestra el primer plan.
+                personaSeleccionada = persona ?: planes.firstOrNull()?.personaId,
+                recomendaciones = recomendaciones,
+                cargando = estaCargando,
+                error = mensaje,
+                mostrarInactivos = inactivos
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            // Sigue escuchando 5 s después de salir de la pantalla (por ejemplo, al girar el teléfono).
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = PlanUiState(cargando = true)
+        )
+
+    init {
+        viewModelScope.launch { habitosRepositorio.sembrarSiVacio() }
+        actualizarRecomendaciones()
+    }
+
+    /** Cambia la persona cuyo plan se muestra. */
+    fun seleccionarPersona(id: Long) {
+        personaSeleccionada.value = id
+    }
+
+    /** Muestra u oculta los hábitos desactivados. */
+    fun cambiarMostrarInactivos(mostrar: Boolean) {
+        mostrarInactivos.value = mostrar
+    }
+
+    /** Activa el [habito] si está desactivado, o lo desactiva si está activo. Se guarda en Room. */
+    fun alternarActivo(habito: Habito) {
+        viewModelScope.launch {
+            habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
+        }
+    }
+
+    /** Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada. */
+    fun agregarDesdeRecomendacion(recomendacion: Recomendacion) {
+        val plan = uiState.value.planSeleccionado ?: return
+        viewModelScope.launch {
+            habitosRepositorio.agregarDesdeRecomendacion(plan.id, recomendacion)
+        }
+    }
+
+    /**
+     * Descarga las recomendaciones de la API y actualiza la caché.
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     * Si falla, guarda el mensaje en `error`; la caché anterior se sigue viendo.
+     */
+    fun actualizarRecomendaciones() {
+        if (cargando.value) return
+        viewModelScope.launch {
+            cargando.value = true
+            error.value = null
+            val resultado = recomendacionesRepositorio.actualizar()
+            if (resultado is Resultado.Error) error.value = resultado.mensaje
+            cargando.value = false
+        }
+    }
+
+    companion object {
+        /**
+         * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit.
+         * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
+         */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[APPLICATION_KEY]!!
+                val db = AppDatabase.obtener(app)
+                PlanViewModel(
+                    habitosRepositorio = HabitosRepositoryImpl(db.planDao(), db.habitoDao()),
+                    recomendacionesRepositorio = RecomendacionesRepositoryImpl(
+                        RetrofitClient.myHealthfinderApi,
+                        db.recomendacionDao()
+                    )
+                )
+            }
+        }
+    }
+}
