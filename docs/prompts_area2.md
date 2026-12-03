@@ -37,3 +37,25 @@ Registro de los pedidos que hice al asistente de IA (Claude Code en Android Stud
   - Además de lo pedido, `HabitoDao.observarHabitos()` devuelve todos los hábitos: el repositorio los necesita para armar todos los planes con un solo `combine`.
 - `data/local/AppDatabase.kt` con `fallbackToDestructiveMigration(dropAllTables = true)`, explicado en el KDoc.
 - `docs/BASE_COMPARTIDA.md`.
+
+## Prompt 3 · Bloques B a F
+
+> Ya uní el PR de base-compartida a main. Revisé el bloque A y está bien.
+> Crea la rama area2-habitos-mvvm-room desde main actualizado y sigue con los bloques B a F, con estos ajustes:
+> 1. MIGRACIONES como en mi práctica "Biología a tu alcance" (https://github.com/Nox4dr1/android-app-API-Practica, data/local/AppDatabase.kt): en el bloque C, al agregar RecomendacionEntity (recomendaciones_cache), sube cuidados.db a versión 2 con MIGRACION_1_2 (CREATE TABLE IF NOT EXISTS ... con exactamente las columnas, tipos y NOT NULL que genera Room) y .addMigrations(MIGRACION_1_2). El fallbackToDestructiveMigration se queda SOLO como red de seguridad. Explícalo en el KDoc. Agrega en BASE_COMPARTIDA.md: quien agregue una tabla sube la versión y escribe su MIGRACION_X_Y.
+> 2. aEntidad() que devuelve null para HabitoMedicamento: aprobado. Al guardar, usa mapNotNull.
+> 3. Reescribe AGENTS.md con las reglas de este pedido […]. No lo incluyas en los commits.
+> 4. DataStore 1.3.0, el chip "Mostrar inactivos" y las pestañas "Mis hábitos" / "Recomendaciones": aprobados.
+> REFERENCIAS: mi segundo parcial (https://github.com/Nox4dr1/2doParcial-PrograIII, estilo de los repositorios cache-first; allí los ViewModels son AndroidViewModel, aquí van con constructor + Factory) y el proyecto del docente (https://github.com/JohnnHidalgo/P3-Proyecto-Integrador, PreferenciasUsuario.kt para hacer PreferenciasPlan).
+> Cada bloque: compila, commit y push. Al final, el enlace del PR a main.
+
+**Qué hizo el asistente:**
+- Creó la rama `area2-habitos-mvvm-room` desde `main` actualizado.
+- Leyó las tres referencias: las migraciones de la práctica (`object : Migration(a, b)` con `CREATE TABLE IF NOT EXISTS` y `.addMigrations(...)`), los repositorios cache-first y el ViewModel del 2.º parcial (Room como única fuente para la pantalla, `actualizar()` devuelve `Resultado`, `combine` + `stateIn`) y `PreferenciasUsuario` del docente (`preferencesDataStore` como extensión de `Context`, un `Flow` con `map` y un `suspend fun` con `edit`).
+- Actualizó `AGENTS.md` con la regla de migraciones y las referencias.
+
+**Bloque B:** `data/MapeadoresHabitos.kt`
+- `PlanCuidado.aEntidad()` / `PlanCuidadoEntity.aModelo(habitos)`.
+- `Habito.aEntidad(planId)`: `when (this)` llena las columnas del tipo; devuelve `null` para `HabitoMedicamento` (área 3).
+- `HabitoRutina.pasosAEntidades()`.
+- `HabitoEntity.aModelo(pasos)`: `when (tipo)` arma la subclase correcta y reconstruye la `Programacion` desde el texto ISO/CSV.
