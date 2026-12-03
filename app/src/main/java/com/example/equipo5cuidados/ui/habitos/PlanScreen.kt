@@ -1,5 +1,6 @@
 package com.example.equipo5cuidados.ui.habitos
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +39,11 @@ import java.time.LocalDate
  *
  * Obtiene el [PlanViewModel] con su Factory, lee el `uiState` y se lo pasa a [PlanContenido].
  * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
+ *
+ * Navegación interna con estado (sin librería de navegación):
+ * - `mostrandoFormulario`: lista ↔ formulario "Nuevo hábito";
+ * - `detalle` (del ViewModel): lista ↔ detalle de una recomendación.
+ * El botón Atrás del teléfono cierra el formulario o el detalle.
  */
 @Composable
 fun PlanScreen(
@@ -46,13 +52,48 @@ fun PlanScreen(
 ) {
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
+    val detalle by viewModel.detalle.collectAsStateWithLifecycle()
+    var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
+    val plan = estado.planSeleccionado
+
+    val detalleAbierto = detalle
+    if (detalleAbierto != null) {
+        BackHandler { viewModel.cerrarDetalle() }
+        val recomendacion = detalleAbierto.recomendacion
+        DetalleRecomendacionScreen(
+            estado = detalleAbierto,
+            yaAgregada = plan?.habitos.orEmpty().any { it.titulo == recomendacion.titulo },
+            onAgregar = { viewModel.agregarDesdeRecomendacion(recomendacion) },
+            onReintentar = viewModel::reintentarDetalle,
+            onVolver = viewModel::cerrarDetalle,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (mostrandoFormulario && plan != null) {
+        BackHandler { mostrandoFormulario = false }
+        FormularioHabitoScreen(
+            nombrePlan = plan.nombre,
+            onGuardar = { habito ->
+                viewModel.agregarHabito(habito)
+                mostrandoFormulario = false
+            },
+            onCancelar = { mostrandoFormulario = false },
+            modifier = modifier
+        )
+        return
+    }
 
     PlanContenido(
         estado = estado,
+        onNuevoHabito = { mostrandoFormulario = true },
         onSeleccionarPersona = viewModel::seleccionarPersona,
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
+        onEliminarHabito = viewModel::eliminarHabito,
         onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
+        onAbrirRecomendacion = viewModel::abrirDetalle,
         onReintentar = viewModel::actualizarRecomendaciones,
         modifier = modifier
     )
@@ -66,10 +107,13 @@ fun PlanScreen(
 @Composable
 fun PlanContenido(
     estado: PlanUiState,
+    onNuevoHabito: () -> Unit,
     onSeleccionarPersona: (Long) -> Unit,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
+    onEliminarHabito: (Long) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
+    onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -88,8 +132,8 @@ fun PlanContenido(
             })
         },
         floatingActionButton = {
-            if (pestana == 0) {
-                ExtendedFloatingActionButton(onClick = { /* TODO: formulario de nuevo hábito */ }) {
+            if (pestana == 0 && plan != null) {
+                ExtendedFloatingActionButton(onClick = onNuevoHabito) {
                     Text("Nuevo hábito")
                 }
             }
@@ -112,24 +156,41 @@ fun PlanContenido(
             }
 
             if (pestana == 0) {
-                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo)
+                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
             } else {
-                PestanaRecomendaciones(estado, onAgregarRecomendacion, onReintentar)
+                PestanaRecomendaciones(estado, onAgregarRecomendacion, onAbrirRecomendacion, onReintentar)
             }
         }
     }
 }
 
-/** Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado. */
+/**
+ * Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado.
+ * `idAEliminar` guarda qué hábito espera confirmación; si es null, el diálogo no se muestra.
+ */
 @Composable
 fun PestanaHabitos(
     estado: PlanUiState,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
-    onAlternarActivo: (Habito) -> Unit
+    onAlternarActivo: (Habito) -> Unit,
+    onEliminarHabito: (Long) -> Unit
 ) {
     var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
+    var idAEliminar by rememberSaveable { mutableStateOf<Long?>(null) }
     val habitos = estado.habitosVisibles(LocalDate.now())
         .filter { filtro == null || it.tipo() == filtro }
+
+    val aEliminar = estado.planSeleccionado?.habitos?.firstOrNull { it.id == idAEliminar }
+    if (aEliminar != null) {
+        ConfirmarEliminacionDialog(
+            titulo = aEliminar.titulo,
+            onConfirmar = {
+                onEliminarHabito(aEliminar.id)
+                idAEliminar = null
+            },
+            onCancelar = { idAEliminar = null }
+        )
+    }
 
     FiltroTipo(
         seleccionado = filtro,
@@ -146,7 +207,11 @@ fun PestanaHabitos(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(habitos, key = { it.id }) { habito ->
-                HabitoCard(habito, onAlternarActivo = { onAlternarActivo(habito) })
+                HabitoCard(
+                    habito,
+                    onAlternarActivo = { onAlternarActivo(habito) },
+                    onEliminar = { idAEliminar = habito.id }
+                )
             }
         }
     }
@@ -161,6 +226,7 @@ fun PestanaHabitos(
 fun PestanaRecomendaciones(
     estado: PlanUiState,
     onAgregar: (Recomendacion) -> Unit,
+    onAbrir: (Recomendacion) -> Unit,
     onReintentar: () -> Unit
 ) {
     val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
@@ -187,7 +253,8 @@ fun PestanaRecomendaciones(
                 RecomendacionCard(
                     recomendacion = recomendacion,
                     yaAgregada = recomendacion.titulo in titulosEnPlan,
-                    onAgregar = { onAgregar(recomendacion) }
+                    onAgregar = { onAgregar(recomendacion) },
+                    onAbrir = { onAbrir(recomendacion) }
                 )
             }
         }
@@ -204,10 +271,13 @@ private fun PlanContenidoPreview() {
                 personaSeleccionada = 1,
                 recomendaciones = listOf(Recomendacion("25", "Mantenga su corazón sano"))
             ),
+            onNuevoHabito = {},
             onSeleccionarPersona = {},
             onCambiarMostrarInactivos = {},
             onAlternarActivo = {},
+            onEliminarHabito = {},
             onAgregarRecomendacion = {},
+            onAbrirRecomendacion = {},
             onReintentar = {}
         )
     }

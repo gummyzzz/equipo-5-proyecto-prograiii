@@ -16,7 +16,9 @@ import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -45,6 +47,16 @@ class PlanViewModel(
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
     private val cargando = MutableStateFlow(false)
     private val error = MutableStateFlow<String?>(null)
+    private val _detalle = MutableStateFlow<EstadoDetalle?>(null)
+
+    /** Descarga del detalle en curso; se cancela si se cierra o se abre otro detalle. */
+    private var trabajoDetalle: Job? = null
+
+    /**
+     * Detalle de la recomendación abierta, o null si no hay ninguno abierto.
+     * Va aparte de [uiState] porque no viene de Room: se pide en línea cada vez.
+     */
+    val detalle: StateFlow<EstadoDetalle?> = _detalle.asStateFlow()
 
     /** Estado de la pantalla, siempre actualizado. */
     val uiState: StateFlow<PlanUiState> =
@@ -99,6 +111,44 @@ class PlanViewModel(
         val plan = uiState.value.planSeleccionado ?: return
         viewModelScope.launch {
             habitosRepositorio.agregarDesdeRecomendacion(plan.id, recomendacion)
+        }
+    }
+
+    /** Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada. */
+    fun agregarHabito(habito: Habito) {
+        val plan = uiState.value.planSeleccionado ?: return
+        viewModelScope.launch {
+            habitosRepositorio.agregarHabito(plan.id, habito)
+        }
+    }
+
+    /** Abre el detalle de la [recomendacion] y lo pide a la API. */
+    fun abrirDetalle(recomendacion: Recomendacion) {
+        trabajoDetalle?.cancel()
+        _detalle.value = EstadoDetalle.Cargando(recomendacion)
+        trabajoDetalle = viewModelScope.launch {
+            _detalle.value = when (val resultado = recomendacionesRepositorio.obtenerDetalle(recomendacion.id)) {
+                is Resultado.Exito -> EstadoDetalle.Listo(recomendacion, resultado.datos)
+                is Resultado.Error -> EstadoDetalle.Error(recomendacion, resultado.mensaje)
+            }
+        }
+    }
+
+    /** Vuelve a pedir el detalle abierto (botón Reintentar). */
+    fun reintentarDetalle() {
+        _detalle.value?.let { abrirDetalle(it.recomendacion) }
+    }
+
+    /** Cierra el detalle y cancela la descarga si sigue en curso. */
+    fun cerrarDetalle() {
+        trabajoDetalle?.cancel()
+        _detalle.value = null
+    }
+
+    /** Borra el hábito [habitoId] (la pantalla ya pidió confirmación). */
+    fun eliminarHabito(habitoId: Long) {
+        viewModelScope.launch {
+            habitosRepositorio.eliminarHabito(habitoId)
         }
     }
 

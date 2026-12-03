@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,9 +106,11 @@ fun FiltroTipo(
  * El `when` muestra un detalle distinto según la subclase (polimorfismo en la interfaz).
  *
  * @param onAlternarActivo se llama al tocar el interruptor "Activo".
+ * @param onEliminar se llama al tocar "Eliminar hábito" (está en el detalle desplegado,
+ *   para evitar toques sin querer; la pantalla pide confirmación antes de borrar).
  */
 @Composable
-fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}) {
+fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: () -> Unit = {}) {
     var expandida by rememberSaveable(habito.id) { mutableStateOf(false) }
 
     Card(
@@ -150,6 +155,11 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}) {
                         is HabitoSeguimiento -> Text("Se responde con: ${habito.formato.name.lowercase()}")
                         else -> {}
                     }
+                    OutlinedButton(
+                        onClick = onEliminar,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Eliminar hábito") }
                 }
             }
         }
@@ -181,7 +191,32 @@ fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
 }
 
 /**
+ * Diálogo que pide confirmar antes de borrar el hábito [titulo].
+ * Explica que también se borran los pasos y que no se puede deshacer.
+ */
+@Composable
+fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancelar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text("¿Eliminar este hábito?") },
+        text = {
+            Text("Se borrará \"$titulo\" del plan, junto con sus pasos si los tiene. Esto no se puede deshacer.")
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirmar,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Sí, eliminar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancelar) { Text("Cancelar") }
+        }
+    )
+}
+
+/**
  * Tarjeta de una recomendación de MyHealthfinder con su botón "Agregar a mi plan".
+ * Al tocar la tarjeta o "Leer más" se abre el detalle ([onAbrir]).
  *
  * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
  */
@@ -189,11 +224,15 @@ fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
 fun RecomendacionCard(
     recomendacion: Recomendacion,
     yaAgregada: Boolean,
-    onAgregar: () -> Unit
+    onAgregar: () -> Unit,
+    onAbrir: () -> Unit = {}
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(recomendacion.titulo, style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Leer más")
+            }
             Button(
                 onClick = onAgregar,
                 enabled = !yaAgregada,
@@ -274,6 +313,14 @@ private fun RecomendacionCardPreview() {
 private fun EstadoErrorPreview() {
     Equipo5cuidadosTheme {
         EstadoError("Sin conexión. Revisa tu internet e inténtalo de nuevo.", onReintentar = {})
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ConfirmarEliminacionDialogPreview() {
+    Equipo5cuidadosTheme {
+        ConfirmarEliminacionDialog("Caminata corta", onConfirmar = {}, onCancelar = {})
     }
 }
 

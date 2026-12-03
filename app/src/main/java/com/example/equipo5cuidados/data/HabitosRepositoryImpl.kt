@@ -2,6 +2,7 @@ package com.example.equipo5cuidados.data
 
 import com.example.equipo5cuidados.data.local.dao.HabitoDao
 import com.example.equipo5cuidados.data.local.dao.PlanDao
+import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.PlanCuidado
 import com.example.equipo5cuidados.model.Programacion
@@ -79,6 +80,21 @@ class HabitosRepositoryImpl(
             programacion = Programacion(horas = listOf(LocalTime.of(9, 0))),
             categoria = "Recomendación"
         )
-        habitoDao.insertarHabitos(listOfNotNull(habito.aEntidad(planId)))
+        agregarHabito(planId, habito)
+    }
+
+    /**
+     * Guarda la fila del hábito y, si es una rutina, sus pasos (en ese orden, por la clave foránea).
+     * `aEntidad` devuelve null para los medicamentos: en ese caso no se guarda nada.
+     */
+    override suspend fun agregarHabito(planId: Long, habito: Habito) {
+        val entidad = habito.aEntidad(planId) ?: return
+        habitoDao.insertarHabitos(listOf(entidad))
+        if (habito is HabitoRutina) habitoDao.insertarPasos(habito.pasosAEntidades())
+    }
+
+    /** Borra solo la fila del hábito: los pasos se van por el CASCADE de la clave foránea. */
+    override suspend fun eliminarHabito(habitoId: Long) {
+        habitoDao.eliminarHabito(habitoId)
     }
 }
