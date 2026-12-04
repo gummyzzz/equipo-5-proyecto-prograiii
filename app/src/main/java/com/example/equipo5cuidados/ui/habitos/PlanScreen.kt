@@ -406,6 +406,11 @@ fun PestanaRecomendaciones(
 }
 
 @Preview(showBackground = true)
+@Preview(
+    name = "Modo oscuro",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun PlanContenidoPreview() {
     Equipo5cuidadosTheme {
