@@ -9,7 +9,17 @@ import com.example.equipo5cuidados.model.RegistroActividad
 import com.example.equipo5cuidados.model.RegistroAgenda
 import com.example.equipo5cuidados.model.ResultadoRegistro
 import com.example.equipo5cuidados.model.ValorRegistrado
+import com.example.equipo5cuidados.data.DatosAgenda
+import com.example.equipo5cuidados.data.HabitosRepositoryImpl
+import com.example.equipo5cuidados.model.HabitoRutina
+import com.example.equipo5cuidados.model.Programacion
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +33,50 @@ import java.util.UUID
 class AgendaDatabaseTest {
 
     private val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun hoyRecibeHabitoCreadoEnPlanSinReiniciarLaObservacion() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(contexto, AppDatabase::class.java).build()
+        try {
+            val planes = HabitosRepositoryImpl(db.planDao(), db.habitoDao())
+            val persona = 42L
+            val habito = 731L
+            val plan = planes.obtenerOCrearPlan(persona, "Persona de prueba")
+            val hoy = LocalDate.now()
+            val primeraEmision = CompletableDeferred<Unit>()
+            val recibido = CompletableDeferred<String>()
+            val observador = launch(start = CoroutineStart.UNDISPATCHED) {
+                planes.observarPlanes().map { DatosAgenda.generarHoy(it, hoy) }.first { eventos ->
+                    val nuevo = eventos.singleOrNull { it.personaId == persona && it.habito.id == habito }
+                    if (nuevo == null) {
+                        primeraEmision.complete(Unit)
+                        false
+                    } else {
+                        recibido.complete(nuevo.habito.titulo)
+                        true
+                    }
+                }
+            }
+            withTimeout(10_000) {
+                primeraEmision.await()
+                planes.agregarHabito(
+                    plan,
+                    HabitoRutina(
+                        id = habito,
+                        titulo = "Rutina nueva",
+                        descripcion = "",
+                        fechaInicio = hoy,
+                        programacion = Programacion(horas = listOf(LocalTime.of(9, 0))),
+                        categoria = "Rutinas"
+                    )
+                )
+                assertEquals("Rutina nueva", recibido.await())
+                observador.join()
+            }
+        } finally {
+            db.close()
+        }
+    }
 
     @Test
     fun conservaMedicionesAlReabrirYFiltraPorPersonaYFecha() = runBlocking {
