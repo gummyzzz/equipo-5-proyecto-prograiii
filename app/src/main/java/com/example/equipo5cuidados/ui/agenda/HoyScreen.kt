@@ -4,6 +4,8 @@ package com.example.equipo5cuidados.ui.agenda
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -192,7 +194,8 @@ fun HoyScreen(
             ) {
 
                 FilterChip(
-                    modifier = Modifier.heightIn(min = 48.dp),                    selected = personaSeleccionada == null,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    selected = personaSeleccionada == null,
                     onClick = {
                         personaSeleccionada = null
                     },
@@ -206,7 +209,8 @@ fun HoyScreen(
                 personas.forEach { persona ->
 
                     FilterChip(
-                    modifier = Modifier.heightIn(min = 48.dp),                        selected = personaSeleccionada == persona.id,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        selected = personaSeleccionada == persona.id,
                         onClick = {
                             personaSeleccionada = persona.id
                         },
@@ -372,8 +376,16 @@ fun HoyScreen(
                         singleLine = true
                     )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.Checkbox(checked = reportePropio, onCheckedChange = { reportePropio = it })
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                            value = reportePropio,
+                            role = Role.Checkbox,
+                            onValueChange = { reportePropio = it }
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = reportePropio, onCheckedChange = null)
                         Text("Lo registra la persona cuidada")
                     }
 
