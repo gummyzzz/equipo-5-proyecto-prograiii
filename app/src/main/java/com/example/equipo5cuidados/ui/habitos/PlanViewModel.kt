@@ -16,6 +16,7 @@ import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.remote.RetrofitClient
+import com.example.equipo5cuidados.data.repository.PersonasRepository
 import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
@@ -43,7 +44,8 @@ import java.time.LocalDate
  *
  * Flujo de datos:
  * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
- * - Room (personas cuidadas del área 1, solo lectura) → [personas] → [uiState] → pantalla.
+ * - Room (personas cuidadas del área 1) → [PersonasRepository] → [personas] → [uiState] → pantalla.
+ *   El área 2 solo lee personas; lo único que escribe es la siembra inicial (ver `init`).
  * - DataStore (persona seleccionada, mostrar inactivos, hitos y lectura) → [uiState] → pantalla.
  * - La pantalla llama a las funciones públicas; estas escriben en Room o DataStore y los Flows
  *   avisan del cambio automáticamente.
@@ -52,8 +54,17 @@ class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
     private val preferencias: PreferenciasPlan,
-    private val personas: Flow<List<PersonaDelPlan>>
+    private val personasRepositorio: PersonasRepository
 ) : ViewModel() {
+
+    /**
+     * Personas cuidadas leídas de Room (área 1) y convertidas a [PersonaDelPlan].
+     * Los ids de "cuidado por" se cambian por nombres buscando en la misma lista.
+     */
+    private val personas: Flow<List<PersonaDelPlan>> =
+        personasRepositorio.observarPersonas().map { lista ->
+            lista.mapNotNull { p -> p.aPersonaDelPlan { id -> lista.find { it.id == id } } }
+        }
 
     private data class EstadoLocalPlan(
         val cargando: Boolean,
@@ -122,7 +133,18 @@ class PlanViewModel(
             initialValue = PlanUiState(cargando = true)
         )
 
+    /**
+     * Al crear el ViewModel:
+     * - Siembra los hábitos de ejemplo si la tabla está vacía.
+     * - Siembra las personas del área 1 con [PersonasRepository.sembrarSiVacio]. Hace falta
+     *   porque la app abre en Hoy y el usuario puede entrar a Plan antes que a Personas
+     *   (que es donde se sembraba); sin esto, el selector saldría vacío en una instalación nueva.
+     *   Es idempotente: cuenta las personas antes de insertar y, si ya hay alguna, no hace nada;
+     *   así no importa que Personas también la llame.
+     * - Pide las recomendaciones a la API para actualizar la caché.
+     */
     init {
+        viewModelScope.launch { personasRepositorio.sembrarSiVacio() }
         viewModelScope.launch { habitosRepositorio.sembrarSiVacio() }
         actualizarRecomendaciones()
     }
@@ -242,8 +264,8 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * las preferencias con DataStore y las personas cuidadas leyendo Room con
-         * `PersonasRepository` del área 1 (solo lectura: aquí solo se observa).
+         * las preferencias con DataStore y el `PersonasRepository` del área 1
+         * (se crea una sola vez; se usa para observar las personas y para la siembra inicial).
          * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
@@ -257,14 +279,12 @@ class PlanViewModel(
                         db.recomendacionDao()
                     ),
                     preferencias = PreferenciasPlan(app),
-                    personas = PersonasRepositoryImpl(
+                    personasRepositorio = PersonasRepositoryImpl(
                         db.personaDao(),
                         PreferenciasPersonas(app),
                         RetrofitClient.geminiApi,
                         BuildConfig.GEMINI_API_KEY
-                    ).observarPersonas().map { lista ->
-                        lista.mapNotNull { p -> p.aPersonaDelPlan { id -> lista.find { it.id == id } } }
-                    }
+                    )
                 )
             }
         }
