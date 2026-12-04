@@ -6,26 +6,30 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.equipo5cuidados.data.DatosPersonas
+import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.HabitosRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
+import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.remote.RetrofitClient
+import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -39,6 +43,7 @@ import java.time.LocalDate
  *
  * Flujo de datos:
  * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
+ * - Room (personas cuidadas del área 1, solo lectura) → [personas] → [uiState] → pantalla.
  * - DataStore (persona seleccionada, mostrar inactivos, hitos y lectura) → [uiState] → pantalla.
  * - La pantalla llama a las funciones públicas; estas escriben en Room o DataStore y los Flows
  *   avisan del cambio automáticamente.
@@ -47,14 +52,15 @@ class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
     private val preferencias: PreferenciasPlan,
-    private val personas: List<PersonaDelPlan>
+    private val personas: Flow<List<PersonaDelPlan>>
 ) : ViewModel() {
 
     private data class EstadoLocalPlan(
         val cargando: Boolean,
         val error: String?,
         val textoBusqueda: String,
-        val progreso: ProgresoPlanPreferencias
+        val progreso: ProgresoPlanPreferencias,
+        val personas: List<PersonaDelPlan>
     )
 
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
@@ -80,10 +86,13 @@ class PlanViewModel(
             textoBusqueda.flatMapLatest { recomendacionesRepositorio.buscarRecomendaciones(it) },
             preferencias.personaSeleccionada,
             preferencias.mostrarInactivos,
-            combine(cargando, error, textoBusqueda, preferencias.progreso) { estaCargando, mensaje, texto, progreso ->
-                EstadoLocalPlan(estaCargando, mensaje, texto, progreso)
+            combine(
+                cargando, error, textoBusqueda, preferencias.progreso, personas
+            ) { estaCargando, mensaje, texto, progreso, listaPersonas ->
+                EstadoLocalPlan(estaCargando, mensaje, texto, progreso, listaPersonas)
             }
         ) { planes, recomendaciones, persona, inactivos, local ->
+            val personas = local.personas
             // La persona guardada se usa aunque no tenga plan; si ya no es una persona
             // cuidada (o nunca se eligió una), se muestra la primera.
             val personaValida = persona?.takeIf { id -> personas.any { it.id == id } }
@@ -233,8 +242,8 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * las preferencias con DataStore y la lista de personas cuidadas leyendo
-         * `DatosPersonas` (área 1, solo lectura).
+         * las preferencias con DataStore y las personas cuidadas leyendo Room con
+         * `PersonasRepository` del área 1 (solo lectura: aquí solo se observa).
          * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
@@ -248,8 +257,13 @@ class PlanViewModel(
                         db.recomendacionDao()
                     ),
                     preferencias = PreferenciasPlan(app),
-                    personas = DatosPersonas.personasCuidadas().mapNotNull {
-                        it.aPersonaDelPlan(DatosPersonas::buscar)
+                    personas = PersonasRepositoryImpl(
+                        db.personaDao(),
+                        PreferenciasPersonas(app),
+                        RetrofitClient.geminiApi,
+                        BuildConfig.GEMINI_API_KEY
+                    ).observarPersonas().map { lista ->
+                        lista.mapNotNull { p -> p.aPersonaDelPlan { id -> lista.find { it.id == id } } }
                     }
                 )
             }
