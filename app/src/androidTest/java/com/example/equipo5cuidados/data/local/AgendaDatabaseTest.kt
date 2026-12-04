@@ -166,6 +166,44 @@ class AgendaDatabaseTest {
         }
     }
 
+    @Test
+    fun importarEsRepetibleYConservaAmbosOrigenes() = runBlocking {
+        val temporal = Room.inMemoryDatabaseBuilder(contexto, AgendaDatabase::class.java).build()
+        val compartida = Room.inMemoryDatabaseBuilder(contexto, AgendaDatabase::class.java).build()
+        try {
+            val daoOrigen = temporal.registroActividadDao()
+            val daoDestino = compartida.registroActividadDao()
+            val origen = AgendaRepositoryImpl(daoOrigen)
+            val destino = AgendaRepositoryImpl(daoDestino)
+            val fecha = LocalDate.of(2026, 12, 3)
+            val ejemplo = medicion(7, fecha)
+            val propia = ejemplo.copy(
+                nombreCuidador = null,
+                registro = ejemplo.registro.copy(origen = OrigenRegistro.PERSONA_CUIDADA, cuidadorId = null)
+            )
+            val otro = medicion(8, fecha)
+            val porCuidador = otro.copy(
+                nombreCuidador = "Cuidador de prueba",
+                registro = otro.registro.copy(cuidadorId = 14)
+            )
+            assertTrue(origen.guardarRegistro(ejemplo))
+            assertTrue(origen.guardarRegistro(porCuidador))
+            assertTrue(destino.guardarRegistro(propia))
+
+            assertEquals(1, importarRegistrosAgenda(daoOrigen, daoDestino))
+            assertEquals(0, importarRegistrosAgenda(daoOrigen, daoDestino))
+            val importados = destino.observarRegistros(fecha).first().associateBy { it.personaId }
+            for (esperado in listOf(propia, porCuidador)) {
+                val real = checkNotNull(importados[esperado.personaId])
+                assertEquals(esperado, real.copy(registro = real.registro.copy(id = 0)))
+            }
+            assertEquals(2, origen.observarRegistros(fecha).first().size)
+        } finally {
+            compartida.close()
+            temporal.close()
+        }
+    }
+
     private suspend fun conAgenda(
         nombre: String,
         ejecutar: suspend (AgendaRepositoryImpl) -> Unit
