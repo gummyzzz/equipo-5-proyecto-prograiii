@@ -7,11 +7,13 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.equipo5cuidados.data.local.dao.HabitoDao
+import com.example.equipo5cuidados.data.local.dao.MedicamentoCacheDao
 import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.dao.PlanDao
 import com.example.equipo5cuidados.data.local.dao.RecomendacionDao
 import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.HabitoEntity
+import com.example.equipo5cuidados.data.local.entity.MedicamentoCacheEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import com.example.equipo5cuidados.data.local.entity.PersonaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
@@ -29,6 +31,8 @@ import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
  * **Versiones y migraciones**
  * - Versión 1: `planes_cuidado`, `habitos`, `pasos_rutina` (área 2).
  * - Versión 2: + `recomendaciones_cache` (área 2), con [MIGRACION_1_2].
+ * - Versión 3: + `personas`, `contactos_emergencia` (área 1), con [MIGRACION_2_3].
+ * - Versión 4: + `medicamentos_cache` (área de medicamentos), con [MIGRACION_3_4].
  *
  * Quien agrega una tabla sube `version` y escribe su `MIGRACION_X_Y`, que crea la tabla nueva
  * sin borrar las demás. Así el usuario conserva sus datos al actualizar la app.
@@ -47,9 +51,11 @@ import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
         RecomendacionEntity::class,
         // Área 1 · Personas y contactos
         PersonaEntity::class,
-        ContactoEmergenciaEntity::class
+        ContactoEmergenciaEntity::class,
+        // Área · Medicamentos (caché CIMA)
+        MedicamentoCacheEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -65,6 +71,9 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** Caché de recomendaciones de MyHealthfinder (área 2). */
     abstract fun recomendacionDao(): RecomendacionDao
+
+    /** Caché de medicamentos desde CIMA. */
+    abstract fun medicamentoCacheDao(): MedicamentoCacheDao
 
     companion object {
         private const val NOMBRE = "cuidados.db"
@@ -128,6 +137,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * De la versión 3 a la 4: agrega la tabla `medicamentos_cache` (área de medicamentos)
+         * conservando todas las tablas existentes.
+         */
+        private val MIGRACION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `medicamentos_cache` (" +
+                        "`nregistro` TEXT NOT NULL, " +
+                        "`nombre` TEXT NOT NULL, " +
+                        "`laboratorio` TEXT, " +
+                        "`requiereReceta` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`nregistro`))"
+                )
+            }
+        }
+
         /** Devuelve la única instancia de la base; la crea la primera vez. */
         fun obtener(context: Context): AppDatabase =
             instancia ?: synchronized(this) {
@@ -136,7 +162,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     NOMBRE
                 )
-                    .addMigrations(MIGRACION_1_2, MIGRACION_2_3)
+                    .addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4)
                     // Solo red de seguridad (ver KDoc de la clase).
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

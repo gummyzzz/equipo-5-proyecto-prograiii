@@ -24,6 +24,9 @@ object RetrofitClient {
     /** API Gemini Google (área 1). */
     const val URL_GEMINI = "https://generativelanguage.googleapis.com/"
 
+    /** API CIMA AEMPS (área de medicamentos). */
+    const val URL_CIMA = "https://cima.aemps.es/cima/rest/"
+
     /** Cliente HTTP compartido: registro de peticiones y tiempos de espera. */
     private val clienteHttp: OkHttpClient by lazy {
         val registro = HttpLoggingInterceptor().apply {
@@ -37,15 +40,12 @@ object RetrofitClient {
             .build()
     }
 
-    /** Crea un [Retrofit] con la [urlBase] dada, el cliente compartido y Gson. */
     private fun crearRetrofit(urlBase: String): Retrofit =
         Retrofit.Builder()
             .baseUrl(urlBase)
             .client(clienteHttp)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-
-    // Aquí cada área agrega su servicio `by lazy`.
 
     /** Servicio de MyHealthfinder (área 2): temas de salud preventiva en español. */
     val myHealthfinderApi: MyHealthfinderApiService by lazy {
@@ -55,5 +55,10 @@ object RetrofitClient {
     /** Servicio de Gemini (área 1): IA generativa para resúmenes y términos médicos. */
     val geminiApi: GeminiApiService by lazy {
         crearRetrofit(URL_GEMINI).create(GeminiApiService::class.java)
+    }
+
+    /** Servicio de CIMA (área de medicamentos): información en español. */
+    val cimaApi: CimaApiService by lazy {
+        crearRetrofit(URL_CIMA).create(CimaApiService::class.java)
     }
 }
