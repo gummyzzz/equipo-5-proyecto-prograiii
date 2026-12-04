@@ -1,7 +1,7 @@
 ' =====================================================================
 ' AYNI · Programación III (UPB) · Equipo 5
 ' Diagrama de clases · SEGUNDO MOMENTO · Arquitectura (MVVM + Room + Retrofit + DataStore)
-' Código de la rama main al 3 de diciembre de 2026, 21:31 (commit e9b5021).
+' Código de la rama main al 3 de diciembre de 2026, 22:08 (commit 7fa54a1).
 ' Las clases del modelo (Habito, PlanCuidado, Persona…) están en el diagrama de dominio.
 ' =====================================================================
 
@@ -100,6 +100,7 @@ package "Vista + ViewModel (ui)" #F3F6FA {
       + uiState: StateFlow<MedicamentosUiState>
       --
       + buscarEnCima()
+      + agregarMedicamento(nombre, dosis, cantidadPorToma, ...): Boolean
       + registrarToma(id: Long)
       + reponerInventario(id: Long, cantidad: Double)
       + {static} Factory
@@ -386,7 +387,8 @@ legend right
   · v3 personas y contactos (área 1) · v4 caché de medicamentos (área 3).
   ----
   <b>Pendiente:</b> Hoy (área 4) todavía lee datos fijos (DatosAgenda → DatosHabitos);
-  debería leer HabitosRepository.observarPlanes(). Los medicamentos e inventario
-  del área 3 viven en memoria; solo la caché de CIMA está en Room.
+  debería leer HabitosRepository.observarPlanes(). Los medicamentos del área 3
+  (incluidos los añadidos), su inventario y las tomas viven en memoria;
+  solo la caché de CIMA está en Room.
 endlegend
 @enduml
