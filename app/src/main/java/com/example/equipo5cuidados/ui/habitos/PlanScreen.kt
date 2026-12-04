@@ -188,7 +188,16 @@ fun PlanContenido(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
-            persona?.let { CuidadaPor(it.cuidadoPor) }
+            persona?.let {
+                val hoy = LocalDate.now()
+                EncabezadoPlan(
+                    nombre = it.nombre,
+                    cuidadoPor = it.cuidadoPor,
+                    vigentes = plan?.habitosVigentes(hoy).orEmpty(),
+                    // Sin hábitos: se muestra el mensaje amable del resumen del plan.
+                    mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
+                )
+            }
 
             PrimaryTabRow(selectedTabIndex = pestana) {
                 pestanas.forEachIndexed { indice, titulo ->
@@ -258,11 +267,6 @@ fun PestanaHabitos(
             contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (estado.personaActual != null) {
-                item(key = "resumen_plan") {
-                    ResumenPlanCard(estado.resumenPlan(LocalDate.now()))
-                }
-            }
             if (estado.hitos.isNotEmpty()) {
                 item(key = "hitos_cuidador") {
                     TarjetaHitosCuidador(estado.hitos)
