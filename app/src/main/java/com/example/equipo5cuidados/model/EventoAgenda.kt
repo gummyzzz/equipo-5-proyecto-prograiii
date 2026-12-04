@@ -4,7 +4,6 @@ package com.example.equipo5cuidados.model
 import java.time.LocalDateTime
 
 data class EventoAgenda(
-    val id: Long,
     val habito: Habito,
     val personaId: Long,
     val fechaHoraPrevista: LocalDateTime,
@@ -13,8 +12,8 @@ data class EventoAgenda(
     val registro: RegistroActividad? = null
 ) {
 
-    val clave: String
-        get() = "$personaId/${habito.tipo().name}/${habito.id}/$fechaHoraPrevista"
+    /** Identifica la ocurrencia aunque cambie el orden, el título o la hora pospuesta. */
+    val clave: String = "$personaId/${habito.tipo().name}/${habito.id}/$fechaHoraPrevista"
 
     fun horaVigente(): LocalDateTime {
         return pospuestoHasta ?: fechaHoraPrevista
