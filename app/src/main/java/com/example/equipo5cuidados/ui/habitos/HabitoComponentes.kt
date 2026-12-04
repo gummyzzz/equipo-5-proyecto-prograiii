@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -63,12 +62,9 @@ import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
-import com.example.equipo5cuidados.ui.theme.Ambar
 import com.example.equipo5cuidados.ui.theme.AmbarClaro
-import com.example.equipo5cuidados.ui.theme.AzulCuidado
 import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
 import com.example.equipo5cuidados.ui.theme.TextoPrincipal
-import com.example.equipo5cuidados.ui.theme.VerdeSalvia
 
 /** Esquinas redondeadas de las tarjetas del plan. */
 private val FormaTarjeta = RoundedCornerShape(20.dp)
@@ -99,7 +95,8 @@ fun SelectorPersona(
 }
 
 /**
- * Encabezado grande del plan: fondo AzulCuidado con un degradado suave y texto blanco.
+ * Encabezado grande del plan: fondo en degradado azul ([degradadoEncabezado]) y texto blanco.
+ * En tema oscuro el degradado es más profundo para no encandilar y mantener el contraste.
  * Muestra el nombre de la persona, quiénes la cuidan, cuántos hábitos tiene activos hoy
  * y cuántos hay de cada tipo. Si todavía no tiene hábitos, muestra [mensajeSinHabitos].
  *
@@ -113,7 +110,7 @@ fun EncabezadoPlan(
     mensajeSinHabitos: String?,
     modifier: Modifier = Modifier
 ) {
-    val degradado = Brush.linearGradient(listOf(AzulCuidado, lerp(AzulCuidado, Color.White, 0.15f)))
+    val degradado = Brush.linearGradient(degradadoEncabezado())
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -177,14 +174,6 @@ fun EncabezadoPlan(
     }
 }
 
-/** Color de cada tipo de hábito: rutina verde salvia, medición azul, seguimiento ámbar. */
-fun colorTipo(tipo: TipoHabito): Color = when (tipo) {
-    TipoHabito.RUTINA -> VerdeSalvia
-    TipoHabito.MEDICION -> AzulCuidado
-    TipoHabito.SEGUIMIENTO -> Ambar
-    TipoHabito.MEDICAMENTO -> TextoPrincipal
-}
-
 /** Ícono vectorial de cada tipo de hábito. */
 private fun iconoTipo(tipo: TipoHabito): Int = when (tipo) {
     TipoHabito.RUTINA -> R.drawable.ic_rutina
@@ -194,22 +183,23 @@ private fun iconoTipo(tipo: TipoHabito): Int = when (tipo) {
 }
 
 /**
- * Círculo de 48 dp con el ícono del tipo en blanco sobre su color.
+ * Círculo de 48 dp con el ícono del tipo: verde (rutina), azul (medición) o naranja (seguimiento).
  * Si el hábito está desactivado, el círculo se ve gris (el texto "Desactivado" también lo dice).
  */
 @Composable
 fun IconoTipoHabito(tipo: TipoHabito, activo: Boolean = true) {
+    val colores = if (activo) coloresTipo(tipo) else coloresNeutros()
     Box(
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
-            .background(if (activo) colorTipo(tipo) else MaterialTheme.colorScheme.outline),
+            .background(colores.acento),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(iconoTipo(tipo)),
             contentDescription = "Tipo: ${nombreTipo(tipo)}",
-            tint = Color.White,
+            tint = colores.icono,
             modifier = Modifier.size(26.dp)
         )
     }
@@ -255,7 +245,8 @@ fun FiltroTipo(
 }
 
 /**
- * Tarjeta de un hábito. Muestra el tipo junto al título (sin apariencia de botón para no
+ * Tarjeta de un hábito con el fondo del color de su tipo (verde, azul o naranja; gris si está
+ * desactivado). Muestra el tipo junto al título (sin apariencia de botón para no
  * confundirlo con una acción), una línea divisoria y debajo el horario, resumen e interruptor.
  * Al tocarla se despliegan los detalles.
  *
@@ -266,14 +257,10 @@ fun FiltroTipo(
 @Composable
 fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: () -> Unit = {}) {
     var expandida by rememberSaveable(habito.id) { mutableStateOf(false) }
-    val coloresTarjeta = if (habito.activo) {
-        CardDefaults.cardColors()
-    } else {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-    }
+    val colores = if (habito.activo) coloresTipo(habito.tipo()) else coloresNeutros()
 
     Card(
-        colors = coloresTarjeta,
+        colors = CardDefaults.cardColors(containerColor = colores.fondo, contentColor = colores.texto),
         shape = FormaTarjeta,
         modifier = Modifier
             .fillMaxWidth()
@@ -295,17 +282,18 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
                     Text(
                         text = nombreTipo(habito.tipo()),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colores.textoSecundario
                     )
                 }
                 Text(
                     text = if (expandida) "Ocultar ▴" else "Ver detalles ▾",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.Bold,
+                    color = colores.texto
                 )
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = colores.textoSecundario.copy(alpha = 0.4f))
 
             Text(habito.programacion.descripcion(), style = MaterialTheme.typography.bodyLarge)
 
@@ -332,7 +320,10 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
 
             AnimatedVisibility(visible = expandida) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 4.dp),
+                        color = colores.textoSecundario.copy(alpha = 0.4f)
+                    )
                     if (habito.descripcion.isNotBlank()) Text(habito.descripcion)
                     when (habito) {
                         is HabitoRutina -> habito.pasosOrdenados().forEach { paso ->
@@ -354,9 +345,11 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
                         }
                         else -> {}
                     }
+                    // Sobre fondo de color, el botón usa el color del texto de la tarjeta (no rojo).
                     OutlinedButton(
                         onClick = onEliminar,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        border = BorderStroke(1.dp, colores.texto),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.texto),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Eliminar hábito") }
                 }
@@ -572,11 +565,12 @@ fun RecomendacionDelDiaCard(
     onAlternarGuardada: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Fondo AmbarClaro fijo en ambos temas: por eso el texto usa siempre TextoPrincipal (oscuro).
+    // Naranja: pastel con texto oscuro en tema claro; naranja oscuro con texto claro en tema oscuro.
+    val colores = coloresNaranja()
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onAbrir),
         shape = FormaTarjeta,
-        colors = CardDefaults.cardColors(containerColor = AmbarClaro, contentColor = TextoPrincipal)
+        colors = CardDefaults.cardColors(containerColor = colores.fondo, contentColor = colores.texto)
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -584,13 +578,13 @@ fun RecomendacionDelDiaCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                IconoRecomendacion(fondo = Color.White)
+                IconoRecomendacion(fondo = colores.acento, colorIcono = colores.icono)
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Recomendación del día",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Bold,
-                        color = TextoPrincipal
+                        color = colores.texto
                     )
                     val estadoTexto = buildList {
                         if (guardada) add("★ Guardada")
@@ -600,7 +594,7 @@ fun RecomendacionDelDiaCard(
                         Text(
                             text = estadoTexto,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextoPrincipal
+                            color = colores.textoSecundario
                         )
                     }
                 }
@@ -609,10 +603,10 @@ fun RecomendacionDelDiaCard(
                 text = recomendacion.titulo,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = TextoPrincipal
+                color = colores.texto
             )
-            val bordeOscuro = BorderStroke(1.dp, TextoPrincipal)
-            val coloresContorno = ButtonDefaults.outlinedButtonColors(contentColor = TextoPrincipal)
+            val bordeOscuro = BorderStroke(1.dp, colores.texto)
+            val coloresContorno = ButtonDefaults.outlinedButtonColors(contentColor = colores.texto)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onAbrir,
@@ -631,10 +625,10 @@ fun RecomendacionDelDiaCard(
                 onClick = onAgregar,
                 enabled = !yaAgregada,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AzulCuidado,
-                    contentColor = Color.White,
-                    disabledContainerColor = Color.White,
-                    disabledContentColor = TextoPrincipal
+                    containerColor = colores.acento,
+                    contentColor = colores.icono,
+                    disabledContainerColor = colores.textoSecundario.copy(alpha = 0.2f),
+                    disabledContentColor = colores.texto
                 ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
@@ -646,10 +640,14 @@ fun RecomendacionDelDiaCard(
 
 /**
  * Círculo de 48 dp con el ícono de bombilla para las recomendaciones.
- * El ícono es oscuro para que contraste con el fondo claro.
+ * Por defecto: AmbarClaro con ícono oscuro en tema claro, y naranja suave con ícono oscuro
+ * en tema oscuro (un círculo pastel encandilaría sobre fondo negro).
  */
 @Composable
-fun IconoRecomendacion(fondo: Color = AmbarClaro) {
+fun IconoRecomendacion(
+    fondo: Color = if (esTemaOscuro()) coloresNaranja().acento else AmbarClaro,
+    colorIcono: Color = if (esTemaOscuro()) coloresNaranja().icono else TextoPrincipal
+) {
     Box(
         modifier = Modifier.size(48.dp).clip(CircleShape).background(fondo),
         contentAlignment = Alignment.Center
@@ -657,7 +655,7 @@ fun IconoRecomendacion(fondo: Color = AmbarClaro) {
         Icon(
             painter = painterResource(R.drawable.ic_recomendacion),
             contentDescription = "Recomendación",
-            tint = TextoPrincipal,
+            tint = colorIcono,
             modifier = Modifier.size(26.dp)
         )
     }
@@ -862,6 +860,11 @@ private fun TarjetaHitosCuidadorPreview() {
 }
 
 @Preview(showBackground = true)
+@Preview(
+    name = "Modo oscuro",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun RecomendacionDelDiaCardPreview() {
     Equipo5cuidadosTheme {
