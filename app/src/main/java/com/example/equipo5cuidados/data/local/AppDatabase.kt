@@ -8,72 +8,46 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.equipo5cuidados.data.local.dao.HabitoDao
 import com.example.equipo5cuidados.data.local.dao.MedicamentoCacheDao
+import com.example.equipo5cuidados.data.local.dao.MedicamentoGuardadoDao
 import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.dao.PlanDao
 import com.example.equipo5cuidados.data.local.dao.RecomendacionDao
 import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.MedicamentoCacheEntity
+import com.example.equipo5cuidados.data.local.entity.MedicamentoGuardadoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import com.example.equipo5cuidados.data.local.entity.PersonaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
 import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
 
-/**
- * Base de datos local de toda la app: archivo `cuidados.db`.
- *
- * Es compartida: cada área agrega aquí sus entidades (en `entities`) y un
- * `abstract fun xDao()` por cada DAO. Ver `docs/BASE_COMPARTIDA.md`.
- *
- * Singleton: [obtener] crea la base una sola vez. `@Volatile` y `synchronized` evitan
- * que dos hilos la creen al mismo tiempo.
- *
- * **Versiones y migraciones**
- * - Versión 1: `planes_cuidado`, `habitos`, `pasos_rutina` (área 2).
- * - Versión 2: + `recomendaciones_cache` (área 2), con [MIGRACION_1_2].
- * - Versión 3: + `personas`, `contactos_emergencia` (área 1), con [MIGRACION_2_3].
- * - Versión 4: + `medicamentos_cache` (área de medicamentos), con [MIGRACION_3_4].
- *
- * Quien agrega una tabla sube `version` y escribe su `MIGRACION_X_Y`, que crea la tabla nueva
- * sin borrar las demás. Así el usuario conserva sus datos al actualizar la app.
- *
- * `fallbackToDestructiveMigration(dropAllTables = true)` queda **solo como red de seguridad**:
- * si alguna vez falta una migración (por ejemplo, alguien del equipo sube la versión y
- * olvida escribirla), Room borra y recrea la base en vez de cerrar la app con un error.
- * No reemplaza a las migraciones: en producción se borrarían los datos del usuario.
- */
 @Database(
     entities = [
-        // Área 2 · Plan de hábitos
         PlanCuidadoEntity::class,
         HabitoEntity::class,
         PasoRutinaEntity::class,
         RecomendacionEntity::class,
-        // Área 1 · Personas y contactos
         PersonaEntity::class,
         ContactoEmergenciaEntity::class,
-        // Área · Medicamentos (caché CIMA)
-        MedicamentoCacheEntity::class
+        MedicamentoCacheEntity::class,
+        MedicamentoGuardadoEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
 
-    /** Personas y contactos de emergencia (área 1). */
     abstract fun personaDao(): PersonaDao
 
-    /** Planes de cuidado (área 2). */
     abstract fun planDao(): PlanDao
 
-    /** Hábitos y pasos de rutina (área 2). */
     abstract fun habitoDao(): HabitoDao
 
-    /** Caché de recomendaciones de MyHealthfinder (área 2). */
     abstract fun recomendacionDao(): RecomendacionDao
 
-    /** Caché de medicamentos desde CIMA. */
     abstract fun medicamentoCacheDao(): MedicamentoCacheDao
+
+    abstract fun medicamentoGuardadoDao(): MedicamentoGuardadoDao
 
     companion object {
         private const val NOMBRE = "cuidados.db"
@@ -81,12 +55,6 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var instancia: AppDatabase? = null
 
-        /**
-         * De la versión 1 a la 2: agrega la tabla `recomendaciones_cache` (área 2)
-         * sin tocar los planes ni los hábitos guardados.
-         * Las columnas, tipos y `NOT NULL` son exactamente los que genera Room
-         * para [RecomendacionEntity]: si no coinciden, Room lanza un error al abrir la base.
-         */
         private val MIGRACION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -98,9 +66,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * De la versión 2 a la 3: agrega las tablas `personas` y `contactos_emergencia` (área 1).
-         */
         private val MIGRACION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -137,10 +102,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * De la versión 3 a la 4: agrega la tabla `medicamentos_cache` (área de medicamentos)
-         * conservando todas las tablas existentes.
-         */
         private val MIGRACION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -154,7 +115,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /** Devuelve la única instancia de la base; la crea la primera vez. */
+        private val MIGRACION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `medicamentos_guardados` (" +
+                        "`id` INTEGER NOT NULL, " +
+                        "`titulo` TEXT NOT NULL, " +
+                        "`descripcion` TEXT NOT NULL, " +
+                        "`nombre` TEXT NOT NULL, " +
+                        "`dosisIndicada` TEXT NOT NULL, " +
+                        "`cantidadPorToma` REAL NOT NULL, " +
+                        "`unidad` TEXT NOT NULL, " +
+                        "`colorIdentificacion` TEXT NOT NULL, " +
+                        "`cantidadDisponible` REAL, " +
+                        "`umbralDosis` INTEGER, " +
+                        "`horaMinutos` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         fun obtener(context: Context): AppDatabase =
             instancia ?: synchronized(this) {
                 instancia ?: Room.databaseBuilder(
@@ -162,8 +142,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     NOMBRE
                 )
-                    .addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4)
-                    // Solo red de seguridad (ver KDoc de la clase).
+                    .addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instancia = it }

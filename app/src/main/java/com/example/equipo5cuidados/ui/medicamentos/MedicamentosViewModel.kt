@@ -10,8 +10,16 @@ import com.example.equipo5cuidados.data.DatosMedicamentos
 import com.example.equipo5cuidados.data.MedicamentosCacheRepository
 import com.example.equipo5cuidados.data.MedicamentosCacheRepositoryImpl
 import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.local.dao.MedicamentoGuardadoDao
+import com.example.equipo5cuidados.data.local.entity.MedicamentoGuardadoEntity
 import com.example.equipo5cuidados.data.remote.RetrofitClient
+import com.example.equipo5cuidados.model.Frecuencia
+import com.example.equipo5cuidados.model.HabitoMedicamento
+import com.example.equipo5cuidados.model.Inventario
+import com.example.equipo5cuidados.model.Programacion
 import com.example.equipo5cuidados.util.Resultado
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,17 +28,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * ViewModel de la pantalla Medicamentos (patrón MVVM).
- *
- * Recibe [MedicamentosCacheRepository] por constructor y expone el estado reactivo
- * mediante [uiState] (`StateFlow`). Se instancia con [Factory].
- */
 class MedicamentosViewModel(
-    private val cacheRepository: MedicamentosCacheRepository
+    private val cacheRepository: MedicamentosCacheRepository,
+    private val guardadoDao: MedicamentoGuardadoDao
 ) : ViewModel() {
 
-    private val _medicamentos = MutableStateFlow(DatosMedicamentos.medicamentosIniciales)
+    private val _guardadosEnRoom = MutableStateFlow<List<HabitoMedicamento>>(emptyList())
     private val _soloStockBajo = MutableStateFlow(false)
     private val _consultaCima = MutableStateFlow("losartan")
     private val _cargandoCima = MutableStateFlow(false)
@@ -38,8 +41,33 @@ class MedicamentosViewModel(
     private val _errorCima = MutableStateFlow<String?>(null)
     private val _mensajeSnackbar = MutableStateFlow<String?>(null)
 
+    init {
+        viewModelScope.launch {
+            guardadoDao.observarMedicamentosGuardados().collect { entidades ->
+                _guardadosEnRoom.value = entidades.map { it.toHabitoMedicamento() }
+            }
+        }
+    }
+
+    private val _medicamentosCombinados: StateFlow<List<HabitoMedicamento>> = _guardadosEnRoom
+        .combine(MutableStateFlow(DatosMedicamentos.medicamentosIniciales)) { guardados, iniciales ->
+            val porId = LinkedHashMap<Long, HabitoMedicamento>()
+            for (med in iniciales) {
+                porId[med.id] = med
+            }
+            for (med in guardados) {
+                porId[med.id] = med
+            }
+            porId.values.toList()
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DatosMedicamentos.medicamentosIniciales
+        )
+
     private data class EstadoInterno(
-        val medicamentos: List<com.example.equipo5cuidados.model.HabitoMedicamento>,
+        val medicamentos: List<HabitoMedicamento>,
         val soloStockBajo: Boolean,
         val consultaCima: String,
         val cargandoCima: Boolean,
@@ -49,7 +77,7 @@ class MedicamentosViewModel(
     )
 
     private val estadoInterno: StateFlow<EstadoInterno> = combine(
-        _medicamentos,
+        _medicamentosCombinados,
         _soloStockBajo,
         _consultaCima,
         _cargandoCima,
@@ -59,7 +87,7 @@ class MedicamentosViewModel(
     ) { args ->
         @Suppress("UNCHECKED_CAST")
         EstadoInterno(
-            medicamentos = args[0] as List<com.example.equipo5cuidados.model.HabitoMedicamento>,
+            medicamentos = args[0] as List<HabitoMedicamento>,
             soloStockBajo = args[1] as Boolean,
             consultaCima = args[2] as String,
             cargandoCima = args[3] as Boolean,
@@ -71,7 +99,7 @@ class MedicamentosViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = EstadoInterno(
-            medicamentos = _medicamentos.value,
+            medicamentos = _medicamentosCombinados.value,
             soloStockBajo = _soloStockBajo.value,
             consultaCima = _consultaCima.value,
             cargandoCima = _cargandoCima.value,
@@ -81,7 +109,6 @@ class MedicamentosViewModel(
         )
     )
 
-    /** Estado único observado por `MedicamentosScreen`. */
     val uiState: StateFlow<MedicamentosUiState> = combine(
         estadoInterno,
         cacheRepository.observarCache()
@@ -135,48 +162,32 @@ class MedicamentosViewModel(
     }
 
     fun registrarToma(medicamentoId: Long) {
-        var snackbar: String? = null
-        _medicamentos.update { lista ->
-            lista.map { actual ->
-                if (actual.id != medicamentoId) {
-                    actual
-                } else {
-                    val inventarioActual = actual.inventario
-                    val nuevoInventario = inventarioActual?.descontar(actual.cantidadPorToma)
-                    snackbar = if (nuevoInventario != null && nuevoInventario.estaBajo(actual.cantidadPorToma)) {
-                        "Toma registrada de ${actual.nombre}. Stock bajo: quedan ${nuevoInventario.cantidadDisponible} ${actual.unidad}."
-                    } else {
-                        "Toma registrada de ${actual.nombre}."
-                    }
-                    actual.copy(inventario = nuevoInventario)
-                }
-            }
+        val actual = _medicamentosCombinados.value.find { it.id == medicamentoId } ?: return
+        val inventarioActual = actual.inventario
+        val nuevoInventario = inventarioActual?.descontar(actual.cantidadPorToma)
+        val actualizado = actual.copy(inventario = nuevoInventario)
+
+        _mensajeSnackbar.value = if (nuevoInventario != null && nuevoInventario.estaBajo(actual.cantidadPorToma)) {
+            "Toma registrada de ${actual.nombre}. Stock bajo: quedan ${nuevoInventario.cantidadDisponible} ${actual.unidad}."
+        } else {
+            "Toma registrada de ${actual.nombre}."
         }
-        if (snackbar != null) {
-            _mensajeSnackbar.value = snackbar
+
+        viewModelScope.launch {
+            guardadoDao.insertar(MedicamentoGuardadoEntity.fromHabitoMedicamento(actualizado))
         }
     }
 
     fun reponerInventario(medicamentoId: Long, cantidad: Double = 5.0) {
-        var snackbar: String? = null
-        _medicamentos.update { lista ->
-            lista.map { actual ->
-                if (actual.id != medicamentoId) {
-                    actual
-                } else {
-                    val inventarioActual = actual.inventario
-                    if (inventarioActual != null) {
-                        val repuesto = inventarioActual.reponer(cantidad)
-                        snackbar = "Se añadieron ${cantidad.toInt()} ${actual.unidad} a ${actual.nombre} (total: ${repuesto.cantidadDisponible})."
-                        actual.copy(inventario = repuesto)
-                    } else {
-                        actual
-                    }
-                }
-            }
-        }
-        if (snackbar != null) {
-            _mensajeSnackbar.value = snackbar
+        val actual = _medicamentosCombinados.value.find { it.id == medicamentoId } ?: return
+        val inventarioActual = actual.inventario ?: return
+        val repuesto = inventarioActual.reponer(cantidad)
+        val actualizado = actual.copy(inventario = repuesto)
+
+        _mensajeSnackbar.value = "Se añadieron ${cantidad.toInt()} ${actual.unidad} a ${actual.nombre} (total: ${repuesto.cantidadDisponible})."
+
+        viewModelScope.launch {
+            guardadoDao.insertar(MedicamentoGuardadoEntity.fromHabitoMedicamento(actualizado))
         }
     }
 
@@ -199,37 +210,39 @@ class MedicamentosViewModel(
             return false
         }
 
-        val nuevoId = (_medicamentos.value.maxOfOrNull { it.id } ?: 300L) + 1L
+        val nuevoId = (_medicamentosCombinados.value.maxOfOrNull { it.id } ?: 300L) + 1L
         val tituloFinal = if (!referenciaCima.isNullOrBlank()) {
             "$nombreLimpio $dosisLimpia (Ref. CIMA: ${referenciaCima.trim()})"
         } else {
             "$nombreLimpio $dosisLimpia"
         }
 
-        val nuevoMedicamento = com.example.equipo5cuidados.model.HabitoMedicamento(
+        val nuevoMedicamento = HabitoMedicamento(
             id = nuevoId,
             titulo = tituloFinal,
             descripcion = descripcion.trim(),
-            fechaInicio = java.time.LocalDate.now(),
+            fechaInicio = LocalDate.now(),
             fechaFin = null,
             activo = true,
-            programacion = com.example.equipo5cuidados.model.Programacion(
-                frecuencia = com.example.equipo5cuidados.model.Frecuencia.DIARIA,
-                horas = listOf(java.time.LocalTime.of(8, 0))
+            programacion = Programacion(
+                frecuencia = Frecuencia.DIARIA,
+                horas = listOf(LocalTime.of(8, 0))
             ),
             nombre = nombreLimpio,
             dosisIndicada = dosisLimpia,
             cantidadPorToma = cantidadPorToma,
             unidad = unidadLimpia,
             colorIdentificacion = "#2563EB",
-            inventario = com.example.equipo5cuidados.model.Inventario(
+            inventario = Inventario(
                 cantidadDisponible = stockInicial.coerceAtLeast(0.0),
                 umbralDosis = umbralDosis.coerceAtLeast(1)
             )
         )
 
-        _medicamentos.update { actuales -> actuales + nuevoMedicamento }
         _mensajeSnackbar.value = "Se añadió ${nuevoMedicamento.nombre} (${nuevoMedicamento.dosisIndicada})."
+        viewModelScope.launch {
+            guardadoDao.insertar(MedicamentoGuardadoEntity.fromHabitoMedicamento(nuevoMedicamento))
+        }
         return true
     }
 
@@ -238,10 +251,6 @@ class MedicamentosViewModel(
     }
 
     companion object {
-        /**
-         * Fábrica del ViewModel: arma [MedicamentosCacheRepositoryImpl] con Room y Retrofit.
-         * Uso en la pantalla: `viewModel(factory = MedicamentosViewModel.Factory)`.
-         */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY]!!
@@ -250,7 +259,8 @@ class MedicamentosViewModel(
                     cacheRepository = MedicamentosCacheRepositoryImpl(
                         api = RetrofitClient.cimaApi,
                         dao = db.medicamentoCacheDao()
-                    )
+                    ),
+                    guardadoDao = db.medicamentoGuardadoDao()
                 )
             }
         }
