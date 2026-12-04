@@ -2,7 +2,10 @@
 package com.example.equipo5cuidados.ui.agenda
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +33,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,18 +49,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.equipo5cuidados.data.DatosAgenda
-import com.example.equipo5cuidados.data.DatosPersonas
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.equipo5cuidados.model.Persona
+import com.example.equipo5cuidados.model.RegistroAgenda
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import com.example.equipo5cuidados.ui.theme.*
 import com.example.equipo5cuidados.model.EstadoEvento
 import com.example.equipo5cuidados.model.EventoAgenda
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Habito
-import com.example.equipo5cuidados.model.HabitoMedicamento
 import com.example.equipo5cuidados.model.HabitoMedicion
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.OrigenRegistro
-import com.example.equipo5cuidados.model.RegistroActividad
 import com.example.equipo5cuidados.model.ResultadoRegistro
 import com.example.equipo5cuidados.model.ValorRegistrado
 import java.time.LocalDate
@@ -66,9 +75,14 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HoyScreen(modifier: Modifier = Modifier) {
-
-    val hoy = remember { LocalDate.now() }
+fun HoyScreen(
+    modifier: Modifier = Modifier,
+    viewModel: HoyViewModel = viewModel(factory = HoyViewModel.Factory)
+) {
+    val estado by viewModel.uiState.collectAsStateWithLifecycle()
+    val hoy = estado.ahora.toLocalDate()
+    var mostrarHistorial by rememberSaveable { mutableStateOf(false) }
+    var reportePropio by remember { mutableStateOf(false) }
 
     val fechaTexto = hoy.format(
         DateTimeFormatter.ofPattern(
@@ -77,13 +91,7 @@ fun HoyScreen(modifier: Modifier = Modifier) {
         )
     ).replaceFirstChar { it.uppercaseChar() }
 
-    val personas = DatosPersonas.personasCuidadas()
-
-    val eventos = remember {
-        mutableStateListOf<EventoAgenda>().apply {
-            addAll(DatosAgenda.generarHoy())
-        }
-    }
+    val personas = estado.personas
 
     var personaSeleccionada by rememberSaveable {
         mutableStateOf<Long?>(null)
@@ -101,102 +109,15 @@ fun HoyScreen(modifier: Modifier = Modifier) {
         mutableStateOf(false)
     }
 
-    // Registrar una actividad realizada u omitida.
-    val registrarEvento:
-                (EventoAgenda, ResultadoRegistro, ValorRegistrado?) -> Unit =
-        { evento, resultado, valor ->
-
-            val indice = eventos.indexOfFirst {
-                it.id == evento.id
-            }
-
-            if (indice != -1) {
-
-                val actual = eventos[indice]
-
-                // Evita registrar una actividad dos veces.
-                if (actual.registro == null) {
-
-                    val registro = RegistroActividad(
-                        id = actual.id,
-                        fechaHoraReal = LocalDateTime.now(),
-                        resultado = resultado,
-                        origen = OrigenRegistro.CUIDADOR,
-                        cuidadorId = 3L,
-                        observacion = "",
-                        avisoPrevioConfirmado = false,
-                        valor = valor
-                    )
-
-                    eventos[indice] = actual.registrar(registro)
-                }
-            }
-        }
-
-    // Posponer una actividad 30 minutos.
-    val posponerEvento: (EventoAgenda) -> Unit = { evento ->
-
-        val indice = eventos.indexOfFirst {
-            it.id == evento.id
-        }
-
-        if (indice != -1) {
-
-            val actual = eventos[indice]
-
-            if (actual.registro == null) {
-
-                val nuevaHora = actual.horaVigente()
-                    .plusMinutes(30)
-
-                eventos[indice] = actual.posponer(nuevaHora)
-            }
-        }
-    }
-
-    // Registrar una actividad que no se hizo.
-    val omitirEvento: (EventoAgenda) -> Unit = { evento ->
-
-        registrarEvento(
-            evento,
-            ResultadoRegistro.OMITIDO,
-            null
-        )
-    }
-
-    // Decidir cómo registrar una actividad realizada.
     val iniciarRegistro: (EventoAgenda) -> Unit = { evento ->
-
-        val actual = eventos.firstOrNull {
-            it.id == evento.id
-        }
-
-        if (actual != null && actual.registro == null) {
-
-            when (actual.habito) {
-
-                is HabitoRutina,
-                is HabitoMedicamento -> {
-                    registrarEvento(
-                        actual,
-                        ResultadoRegistro.REALIZADO,
-                        null
-                    )
-                }
-
-                is HabitoMedicion,
-                is HabitoSeguimiento -> {
-                    eventoParaDialogo = actual
-                    valorEscrito = ""
-                    errorValor = false
-                }
-
-            }
-        }
+        eventoParaDialogo = evento
+        valorEscrito = ""
+        errorValor = false
+        reportePropio = false
     }
 
     // Filtrar y ordenar los eventos.
-    val eventosVisibles = eventos
+    val eventosVisibles = estado.eventos
         .filter {
             personaSeleccionada == null ||
                     it.personaId == personaSeleccionada
@@ -228,8 +149,10 @@ fun HoyScreen(modifier: Modifier = Modifier) {
         it.horaVigente().hour >= 19
     }
 
+    val avisos = remember { SnackbarHostState() }
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(avisos) },
 
         topBar = {
             TopAppBar(
@@ -242,6 +165,12 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                },
+                actions = {
+                    LecturaRecordatorios(eventosVisibles, avisos)
+                    TextButton(onClick = { mostrarHistorial = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Historial")
                     }
                 }
             )
@@ -265,6 +194,7 @@ fun HoyScreen(modifier: Modifier = Modifier) {
             ) {
 
                 FilterChip(
+                    modifier = Modifier.heightIn(min = 48.dp),
                     selected = personaSeleccionada == null,
                     onClick = {
                         personaSeleccionada = null
@@ -279,6 +209,7 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                 personas.forEach { persona ->
 
                     FilterChip(
+                        modifier = Modifier.heightIn(min = 48.dp),
                         selected = personaSeleccionada == persona.id,
                         onClick = {
                             personaSeleccionada = persona.id
@@ -296,18 +227,20 @@ fun HoyScreen(modifier: Modifier = Modifier) {
 
             // Barra de progreso.
             Text(
-                text = "$hechas de $total tareas hechas",
+                text = "${eventosVisibles.count { it.registro == null }} pendientes · $hechas de $total hechas",
                 style = MaterialTheme.typography.bodyMedium
             )
 
             LinearProgressIndicator(
                 progress = { avance },
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
+                color = if (isSystemInDarkTheme()) AzulCuidadoNoche else AzulCuidado,
                 trackColor = MaterialTheme.colorScheme.primaryContainer
             )
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            estado.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             // Actividades del día.
             LazyColumn(
@@ -319,7 +252,7 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                 if (eventosVisibles.isEmpty()) {
                     item {
                         Text(
-                            text = "No hay tareas para hoy",
+                            text = if (estado.cargando) "Cargando agenda…" else "No hay tareas para hoy",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -331,13 +264,16 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         EncabezadoFranja("Mañana")
                     }
 
-                    items(manana, key = { it.id }) { evento ->
+                    items(manana, key = { it.clave }) { evento ->
 
                         TarjetaAgendaInicial(
                             evento = evento,
                             onRealizar = iniciarRegistro,
-                            onPosponer = posponerEvento,
-                            onOmitir = omitirEvento
+                            onPosponer = viewModel::posponer,
+                            onOmitir = viewModel::omitir,
+                            persona = personas.firstOrNull { it.id == evento.personaId },
+                            fila = estado.registros[evento.clave],
+                            ahora = estado.ahora
                         )
                     }
                 }
@@ -348,13 +284,16 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         EncabezadoFranja("Tarde")
                     }
 
-                    items(tarde, key = { it.id }) { evento ->
+                    items(tarde, key = { it.clave }) { evento ->
 
                         TarjetaAgendaInicial(
                             evento = evento,
                             onRealizar = iniciarRegistro,
-                            onPosponer = posponerEvento,
-                            onOmitir = omitirEvento
+                            onPosponer = viewModel::posponer,
+                            onOmitir = viewModel::omitir,
+                            persona = personas.firstOrNull { it.id == evento.personaId },
+                            fila = estado.registros[evento.clave],
+                            ahora = estado.ahora
                         )
                     }
                 }
@@ -365,18 +304,25 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         EncabezadoFranja("Noche")
                     }
 
-                    items(noche, key = { it.id }) { evento ->
+                    items(noche, key = { it.clave }) { evento ->
 
                         TarjetaAgendaInicial(
                             evento = evento,
                             onRealizar = iniciarRegistro,
-                            onPosponer = posponerEvento,
-                            onOmitir = omitirEvento
+                            onPosponer = viewModel::posponer,
+                            onOmitir = viewModel::omitir,
+                            persona = personas.firstOrNull { it.id == evento.personaId },
+                            fila = estado.registros[evento.clave],
+                            ahora = estado.ahora
                         )
                     }
                 }
             }
         }
+    }
+
+    if (mostrarHistorial) {
+        HistorialHoy(viewModel, personas, hoy) { mostrarHistorial = false }
     }
 
     // Diálogo del Paso 8.
@@ -418,7 +364,7 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         else -> "Respuesta"
                     }
 
-                    OutlinedTextField(
+                    if (habito is HabitoMedicion || habito is HabitoSeguimiento) OutlinedTextField(
                         value = valorEscrito,
                         onValueChange = {
                             valorEscrito = it
@@ -429,6 +375,19 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         },
                         singleLine = true
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                            value = reportePropio,
+                            role = Role.Checkbox,
+                            onValueChange = { reportePropio = it }
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = reportePropio, onCheckedChange = null)
+                        Text("Lo registra la persona cuidada")
+                    }
 
                     if (errorValor) {
                         Text(
@@ -450,18 +409,14 @@ fun HoyScreen(modifier: Modifier = Modifier) {
                         )
 
                         if (
-                            valor == null ||
+                            valor?.numero?.isFinite() == false ||
                             !evento.habito.aceptaValor(valor)
                         ) {
                             errorValor = true
 
                         } else {
 
-                            registrarEvento(
-                                evento,
-                                ResultadoRegistro.REALIZADO,
-                                valor
-                            )
+                            viewModel.registrar(evento, valor, reportePropio)
 
                             eventoParaDialogo = null
                         }
@@ -550,14 +505,15 @@ private fun TarjetaAgendaInicial(
     evento: EventoAgenda,
     onRealizar: (EventoAgenda) -> Unit,
     onPosponer: (EventoAgenda) -> Unit,
-    onOmitir: (EventoAgenda) -> Unit
+    onOmitir: (EventoAgenda) -> Unit,
+    persona: Persona?,
+    fila: RegistroAgenda?,
+    ahora: LocalDateTime
 ) {
 
     val hora = evento.horaVigente().format(
         DateTimeFormatter.ofPattern("HH:mm")
     )
-
-    val persona = DatosPersonas.buscar(evento.personaId)
 
     val nombrePersona = persona?.nombre
         ?: "Persona desconocida"
@@ -578,15 +534,23 @@ private fun TarjetaAgendaInicial(
     val pospuesta = evento.estado == EstadoEvento.POSPUESTO
 
     val atrasada = evento.estaVencido(
-        LocalDateTime.now(),
+        ahora,
         30
     )
 
+    val oscuro = isSystemInDarkTheme()
+    val acento = when {
+        atrasada -> if (oscuro) AmbarNoche else Ambar
+        realizada -> if (oscuro) VerdeSalviaNoche else VerdeSalvia
+        else -> if (oscuro) AzulCuidadoNoche else AzulCuidado
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (atrasada) {
-                MaterialTheme.colorScheme.errorContainer
+            containerColor = if (atrasada && !oscuro) {
+                AmbarClaro
             } else {
                 MaterialTheme.colorScheme.surfaceVariant
             }
@@ -610,13 +574,21 @@ private fun TarjetaAgendaInicial(
                 )
 
                 Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .background(
-                            colorIndicador,
-                            CircleShape
-                        )
-                )
+                    modifier = Modifier.size(32.dp).background(acento.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = when {
+                            realizada -> "✓"
+                            omitida -> "×"
+                            atrasada -> "!"
+                            pospuesta -> "↷"
+                            else -> "•"
+                        },
+                        color = acento,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                }
 
                 Column {
 
@@ -627,6 +599,8 @@ private fun TarjetaAgendaInicial(
                     )
 
                     Text(
+                        modifier = Modifier.background(colorIndicador.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         text = nombrePersona,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -639,30 +613,13 @@ private fun TarjetaAgendaInicial(
 
                 realizada -> {
 
-                    val registro = evento.registro
-
-                    if (registro != null) {
-
-                        val horaReal = registro.fechaHoraReal.format(
-                            DateTimeFormatter.ofPattern("HH:mm")
-                        )
-
-                        val responsable = registro.cuidadorId?.let {
-                            DatosPersonas.buscar(it)?.nombre
-                        } ?: "Sistema"
-
-                        Text(
-                            text = "✓ Hecho a las $horaReal por $responsable",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
+                    fila?.let { Text(resumenRegistro(it), color = MaterialTheme.colorScheme.onSurface) }
                 }
 
                 omitida -> {
 
                     Text(
-                        text = "✗ No se hizo",
+                        text = fila?.let(::resumenRegistro) ?: "No se hizo",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -703,7 +660,7 @@ private fun TarjetaAgendaInicial(
                                 evento.habito is HabitoRutina ||
                                         evento.habito is HabitoMedicion ||
                                         evento.habito is HabitoSeguimiento,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Ya lo hice")
                         }
@@ -712,7 +669,7 @@ private fun TarjetaAgendaInicial(
                             onClick = {
                                 onPosponer(evento)
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Posponer 30 min")
                         }
@@ -720,6 +677,7 @@ private fun TarjetaAgendaInicial(
 
                     // Botón del Paso 9.
                     TextButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             onOmitir(evento)
                         }
@@ -730,4 +688,80 @@ private fun TarjetaAgendaInicial(
             }
         }
     }
+}
+
+
+private fun resumenRegistro(fila: RegistroAgenda): String {
+    val registro = fila.registro
+    val valor = registro.valor
+    val hora = registro.fechaHoraReal.format(DateTimeFormatter.ofPattern("HH:mm"))
+    val resultado = if (registro.resultado == ResultadoRegistro.REALIZADO) "Hecho" else "No se hizo"
+    val respuesta = when {
+        valor?.numero != null -> listOfNotNull(
+            java.text.NumberFormat.getNumberInstance(Locale.forLanguageTag("es-BO")).apply {
+                maximumFractionDigits = 12
+            }.format(valor.numero),
+            fila.unidad
+        ).joinToString(" ")
+        valor?.siNo != null -> if (valor.siNo) "Sí" else "No"
+        else -> valor?.texto
+    }
+    val autor = when (registro.origen) {
+        OrigenRegistro.CUIDADOR -> fila.nombreCuidador
+        OrigenRegistro.PERSONA_CUIDADA -> fila.nombrePersona
+        OrigenRegistro.SISTEMA -> "Sistema"
+    }
+    return listOfNotNull("$resultado $hora", respuesta, autor?.let { "por $it" }).joinToString(" · ")
+}
+
+@Composable
+private fun HistorialHoy(
+    viewModel: HoyViewModel,
+    personas: List<Persona>,
+    hoy: LocalDate,
+    cerrar: () -> Unit
+) {
+    val historial by viewModel.historial.collectAsStateWithLifecycle()
+    val perfiles = historial.personas + personas.associate { it.id to it.nombre }
+    AlertDialog(
+        onDismissRequest = cerrar,
+        title = { Text("Historial") },
+        confirmButton = { TextButton(onClick = cerrar, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cerrar") } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { viewModel.seleccionarFechaHistorial(historial.fecha.minusDays(1)) },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text("Anterior") }
+                    Text(historial.fecha.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                    TextButton(
+                        onClick = { viewModel.seleccionarFechaHistorial(historial.fecha.plusDays(1)) },
+                        enabled = historial.fecha.isBefore(hoy),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Siguiente") }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(modifier = Modifier.heightIn(min = 48.dp), selected = historial.personaId == null, onClick = { viewModel.seleccionarPersonaHistorial(null) },
+                        label = { Text("Todas") })
+                    perfiles.forEach { (id, nombre) ->
+                        FilterChip(selected = historial.personaId == id,
+                            onClick = { viewModel.seleccionarPersonaHistorial(id) }, label = { Text(nombre) })
+                    }
+                }
+                when {
+                    historial.error != null -> Text(historial.error.orEmpty())
+                    historial.cargando -> Text("Cargando historial…")
+                    historial.registros.isEmpty() -> Text("Sin registros para esta fecha")
+                    else -> LazyColumn(Modifier.heightIn(max = 310.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(historial.registros, key = { it.clave }) { fila ->
+                            Column {
+                                Text(fila.titulo, style = MaterialTheme.typography.titleSmall)
+                                Text(fila.nombrePersona)
+                                Text(resumenRegistro(fila))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
 }
