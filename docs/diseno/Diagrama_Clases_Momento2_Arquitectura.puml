@@ -97,6 +97,7 @@ package "Vista + ViewModel (ui)" #F3F6FA {
     class MedicamentosScreen <<Composable>>
     class MedicamentosViewModel {
       - cacheRepository: MedicamentosCacheRepository
+      - guardadoDao: MedicamentoGuardadoDao
       + uiState: StateFlow<MedicamentosUiState>
       --
       + buscarEnCima()
@@ -182,13 +183,14 @@ package "Repositorios (data)" #FFFDF5 {
 }
 
 ' ============================ FUENTES DE DATOS ============================
-package "Local · Room (data/local) · base cuidados (v4)" #EEF7F7 {
+package "Local · Room (data/local) · base cuidados (v5)" #EEF7F7 {
   class AppDatabase <<RoomDatabase>> {
     + planDao() · habitoDao() · recomendacionDao()
     + personaDao() · medicamentoCacheDao()
+    + medicamentoGuardadoDao()
     + {static} obtener(context): AppDatabase
     --
-    MIGRACION_1_2 · MIGRACION_2_3 · MIGRACION_3_4
+    MIGRACION_1_2 · MIGRACION_2_3 · MIGRACION_3_4 · MIGRACION_4_5
   }
   interface PlanDao <<Dao>> {
     + observarPlanes(): Flow<List<PlanCuidadoEntity>>
@@ -213,6 +215,10 @@ package "Local · Room (data/local) · base cuidados (v4)" #EEF7F7 {
   interface MedicamentoCacheDao <<Dao>> {
     + observarMedicamentosCache()
     + insertarTodos(lista)
+  }
+  interface MedicamentoGuardadoDao <<Dao>> {
+    + observarMedicamentosGuardados()
+    + insertar(medicamento)
   }
   class PlanCuidadoEntity <<Entity planes_cuidado>> {
     + id: Long <<PK>>
@@ -249,6 +255,11 @@ package "Local · Room (data/local) · base cuidados (v4)" #EEF7F7 {
   class MedicamentoCacheEntity <<Entity medicamentos_cache>> {
     + nregistro: String <<PK>>
     + nombre · laboratorio · requiereReceta
+  }
+  class MedicamentoGuardadoEntity <<Entity medicamentos_guardados>> {
+    + id: Long <<PK>>
+    + nombre · dosisIndicada · cantidadPorToma · unidad
+    + cantidadDisponible · umbralDosis · horaMinutos
   }
 }
 
@@ -319,6 +330,7 @@ PlanViewModel -down-> PersonasRepository : solo lectura + siembra
 PlanViewModel -down-> PreferenciasPlan
 PersonasViewModel -down-> PersonasRepository
 MedicamentosViewModel -down-> MedicamentosCacheRepository
+MedicamentosViewModel -down-> MedicamentoGuardadoDao : persistencia
 MedicamentosViewModel ..> Datos : DatosMedicamentos
 
 ' Implementaciones
@@ -352,6 +364,7 @@ AppDatabase .up.> HabitoDao : provee
 AppDatabase .up.> RecomendacionDao : provee
 AppDatabase .up.> PersonaDao : provee
 AppDatabase .up.> MedicamentoCacheDao : provee
+AppDatabase .up.> MedicamentoGuardadoDao : provee
 PlanDao ..> PlanCuidadoEntity
 HabitoDao ..> HabitoEntity
 HabitoDao ..> PasoRutinaEntity
@@ -359,6 +372,7 @@ RecomendacionDao ..> RecomendacionEntity
 PersonaDao ..> PersonaEntity
 PersonaDao ..> ContactoEmergenciaEntity
 MedicamentoCacheDao ..> MedicamentoCacheEntity
+MedicamentoGuardadoDao ..> MedicamentoGuardadoEntity
 HabitoEntity "0..*" --> "1" PlanCuidadoEntity : planId (CASCADE)
 PasoRutinaEntity "0..*" --> "1" HabitoEntity : habitoId (CASCADE)
 ContactoEmergenciaEntity "0..*" --> "1" PersonaEntity : personaCuidadaId (CASCADE)

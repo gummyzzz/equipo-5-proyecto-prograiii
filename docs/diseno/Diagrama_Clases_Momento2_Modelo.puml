@@ -259,6 +259,7 @@ Recomendacion ..> HabitoRutina : se agrega al plan como
 ' 3 · Medicamentos, agenda y registro
 HabitoMedicamento "1" --> "0..*" CondicionToma : aviso previo
 HabitoMedicamento "1" --> "0..1" Inventario : existencias
+MedicamentoGuardadoEntity ..> HabitoMedicamento : mapea
 Habito "1" <-- "0..*" EventoAgenda : ocurrencia de
 EventoAgenda "1" --> "0..1" RegistroActividad : registro único
 RegistroActividad "1" --> "0..1" ValorRegistrado : valor
