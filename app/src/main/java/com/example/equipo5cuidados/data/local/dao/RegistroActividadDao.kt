@@ -24,13 +24,6 @@ interface RegistroActividadDao {
         personaId: Long?
     ): Flow<List<RegistroActividadEntity>>
 
-    @Query("SELECT * FROM registros_actividad ORDER BY id")
-    suspend fun leerParaImportar(): List<RegistroActividadEntity>
-
-    /** Inserta el lote en una transacción y conserva el registro existente si coincide la clave. */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertarImportados(registros: List<RegistroActividadEntity>): List<Long>
-
     /** Si la ocurrencia ya se registró, conserva su fila y devuelve -1. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertar(registro: RegistroActividadEntity): Long

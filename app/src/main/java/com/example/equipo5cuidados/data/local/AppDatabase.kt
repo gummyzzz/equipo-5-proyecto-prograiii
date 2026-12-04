@@ -154,50 +154,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * Propuesta para la versión 5: agrega `registros_actividad` (área 4)
-         * conservando todas las tablas existentes.
-         *
-         * Se debe activar junto con la entidad y el DAO en el esquema compartido,
-         * y coordinar la importación de los registros de [AgendaDatabase].
-         */
-        internal val MIGRACION_4_5 = object : Migration(4, 5) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS `registros_actividad` (
-                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                        `clave` TEXT NOT NULL,
-                        `habitoId` INTEGER NOT NULL,
-                        `personaId` INTEGER NOT NULL,
-                        `fechaHoraPrevista` TEXT NOT NULL,
-                        `fechaHoraReal` TEXT NOT NULL,
-                        `resultado` TEXT NOT NULL,
-                        `origen` TEXT NOT NULL,
-                        `cuidadorId` INTEGER,
-                        `observacion` TEXT NOT NULL,
-                        `avisoPrevioConfirmado` INTEGER NOT NULL,
-                        `valorNumero` REAL,
-                        `valorSiNo` INTEGER,
-                        `valorTexto` TEXT,
-                        `titulo` TEXT NOT NULL,
-                        `unidad` TEXT,
-                        `nombrePersona` TEXT NOT NULL,
-                        `nombreCuidador` TEXT
-                    )
-                    """.trimIndent()
-                )
-                db.execSQL(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_registros_actividad_clave` " +
-                        "ON `registros_actividad` (`clave`)"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_registros_actividad_fechaHoraPrevista` " +
-                        "ON `registros_actividad` (`fechaHoraPrevista`)"
-                )
-            }
-        }
-
         /** Devuelve la única instancia de la base; la crea la primera vez. */
         fun obtener(context: Context): AppDatabase =
             instancia ?: synchronized(this) {

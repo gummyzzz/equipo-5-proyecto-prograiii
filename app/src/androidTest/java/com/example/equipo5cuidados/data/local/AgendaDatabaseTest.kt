@@ -83,7 +83,11 @@ class AgendaDatabaseTest {
         val nombre = "agenda-test-${UUID.randomUUID()}.db"
         val fecha = LocalDate.of(2026, 12, 3)
         val primera = medicion(7, fecha)
-        val otraPersona = medicion(8, fecha)
+        val ejemploPropio = medicion(8, fecha)
+        val otraPersona = ejemploPropio.copy(
+            nombreCuidador = null,
+            registro = ejemploPropio.registro.copy(origen = OrigenRegistro.PERSONA_CUIDADA, cuidadorId = null)
+        )
         val otroDia = medicion(7, fecha.plusDays(1))
 
         try {
@@ -108,6 +112,8 @@ class AgendaDatabaseTest {
                     setOf(primera.personaId, otraPersona.personaId),
                     repositorio.observarRegistros(fecha).first().map { it.personaId }.toSet()
                 )
+                val propiaGuardada = repositorio.observarRegistros(fecha, otraPersona.personaId).first().single()
+                assertEquals(otraPersona, propiaGuardada.copy(registro = propiaGuardada.registro.copy(id = 0)))
                 assertEquals(
                     otroDia.clave,
                     repositorio.observarRegistros(fecha.plusDays(1)).first().single().clave
@@ -116,91 +122,6 @@ class AgendaDatabaseTest {
             }
         } finally {
             contexto.deleteDatabase(nombre)
-        }
-    }
-
-    @Test
-    fun migracionPropuestaConservaCacheYAgregaLosIndices() {
-        val nombre = "cuidados-migracion-test-${UUID.randomUUID()}.db"
-        val versionCuatro = Room.databaseBuilder(contexto, AppDatabase::class.java, nombre).build()
-        try {
-            val sqlite = versionCuatro.openHelper.writableDatabase
-            assertEquals(4, sqlite.version)
-            sqlite.execSQL(
-                """
-                INSERT INTO medicamentos_cache (nregistro, nombre, laboratorio, requiereReceta)
-                VALUES ('TEST', 'Medicamento de prueba', NULL, 0)
-                """.trimIndent()
-            )
-            sqlite.beginTransaction()
-            try {
-                AppDatabase.MIGRACION_4_5.migrate(sqlite)
-                sqlite.setTransactionSuccessful()
-            } finally {
-                sqlite.endTransaction()
-            }
-
-            sqlite.query("SELECT nombre FROM medicamentos_cache WHERE nregistro = 'TEST'").use {
-                assertTrue(it.moveToFirst())
-                assertEquals("Medicamento de prueba", it.getString(0))
-            }
-            sqlite.query("SELECT COUNT(*) FROM registros_actividad").use {
-                assertTrue(it.moveToFirst())
-                assertEquals(0, it.getInt(0))
-            }
-            sqlite.query("PRAGMA index_list(registros_actividad)").use { fila ->
-                val indices = buildMap {
-                    while (fila.moveToNext()) put(fila.getString(1), fila.getInt(2) == 1)
-                }
-                assertEquals(
-                    mapOf(
-                        "index_registros_actividad_clave" to true,
-                        "index_registros_actividad_fechaHoraPrevista" to false
-                    ),
-                    indices
-                )
-            }
-        } finally {
-            versionCuatro.close()
-            contexto.deleteDatabase(nombre)
-        }
-    }
-
-    @Test
-    fun importarEsRepetibleYConservaAmbosOrigenes() = runBlocking {
-        val temporal = Room.inMemoryDatabaseBuilder(contexto, AgendaDatabase::class.java).build()
-        val compartida = Room.inMemoryDatabaseBuilder(contexto, AgendaDatabase::class.java).build()
-        try {
-            val daoOrigen = temporal.registroActividadDao()
-            val daoDestino = compartida.registroActividadDao()
-            val origen = AgendaRepositoryImpl(daoOrigen)
-            val destino = AgendaRepositoryImpl(daoDestino)
-            val fecha = LocalDate.of(2026, 12, 3)
-            val ejemplo = medicion(7, fecha)
-            val propia = ejemplo.copy(
-                nombreCuidador = null,
-                registro = ejemplo.registro.copy(origen = OrigenRegistro.PERSONA_CUIDADA, cuidadorId = null)
-            )
-            val otro = medicion(8, fecha)
-            val porCuidador = otro.copy(
-                nombreCuidador = "Cuidador de prueba",
-                registro = otro.registro.copy(cuidadorId = 14)
-            )
-            assertTrue(origen.guardarRegistro(ejemplo))
-            assertTrue(origen.guardarRegistro(porCuidador))
-            assertTrue(destino.guardarRegistro(propia))
-
-            assertEquals(1, importarRegistrosAgenda(daoOrigen, daoDestino))
-            assertEquals(0, importarRegistrosAgenda(daoOrigen, daoDestino))
-            val importados = destino.observarRegistros(fecha).first().associateBy { it.personaId }
-            for (esperado in listOf(propia, porCuidador)) {
-                val real = checkNotNull(importados[esperado.personaId])
-                assertEquals(esperado, real.copy(registro = real.registro.copy(id = 0)))
-            }
-            assertEquals(2, origen.observarRegistros(fecha).first().size)
-        } finally {
-            compartida.close()
-            temporal.close()
         }
     }
 
