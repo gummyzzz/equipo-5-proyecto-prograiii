@@ -13,6 +13,9 @@ data class EventoAgenda(
     val registro: RegistroActividad? = null
 ) {
 
+    val clave: String
+        get() = "$personaId/${habito.tipo().name}/${habito.id}/$fechaHoraPrevista"
+
     fun horaVigente(): LocalDateTime {
         return pospuestoHasta ?: fechaHoraPrevista
     }

@@ -2,15 +2,14 @@
 package com.example.equipo5cuidados.data
 
 import com.example.equipo5cuidados.model.EventoAgenda
+import com.example.equipo5cuidados.model.PlanCuidado
 import java.time.LocalDate
 
 object DatosAgenda {
 
-    fun generarHoy(): List<EventoAgenda> {
+    fun generarHoy(planes: List<PlanCuidado>, hoy: LocalDate = LocalDate.now()): List<EventoAgenda> {
 
-        val hoy = LocalDate.now()
-
-        val actividades = DatosHabitos.planes.flatMap { plan ->
+        val actividades = planes.flatMap { plan ->
 
             plan.habitosVigentes(hoy).flatMap { habito ->
 
@@ -37,7 +36,7 @@ object DatosAgenda {
         }
 
         // Ordenar las actividades por hora prevista.
-        val ordenadas = (actividades + medicamentos).sortedBy { it.third }
+        val ordenadas = (medicamentos + actividades).sortedBy { it.third }
 
         // Crear un evento por cada horario.
         return ordenadas.mapIndexed { indice, actividad ->
@@ -48,6 +47,6 @@ object DatosAgenda {
                 habito = actividad.second,
                 fechaHoraPrevista = actividad.third
             )
-        }
+        }.distinctBy { it.clave }
     }
 }
