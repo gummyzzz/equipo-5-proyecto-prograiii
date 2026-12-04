@@ -105,7 +105,29 @@ Para correrlas:
 
 ## Diagrama de clases
 
-Se conserva el diagrama UML del proyecto utilizado como referencia para las entidades, sus atributos, métodos y relaciones.
+Se conservan los diagramas de los dos momentos para mostrar cómo evolucionó el diseño.
+
+### Primer momento · Modelo inicial
+
+Diagrama UML usado como referencia para las entidades, sus atributos, métodos y relaciones (datos en memoria).
+
+![Diagrama de clases · primer momento](docs/Diagrama_Clases_Momento1.png)
+
+### Segundo momento · Modelo de dominio
+
+El mismo modelo del primer momento, más las recomendaciones de salud (`Recomendacion`, `DetalleRecomendacion`, `SeccionRecomendacion`). Incluye las reglas de negocio de cada área.
+
+![Diagrama de clases · segundo momento · modelo](docs/diseno/Diagrama_Clases_Momento2_Modelo.png)
+
+Fuente PlantUML: [`Diagrama_Clases_Momento2_Modelo.puml`](docs/diseno/Diagrama_Clases_Momento2_Modelo.puml)
+
+### Segundo momento · Arquitectura por capas
+
+Muestra cómo se conectan las capas en cada área: pantalla (Compose) → ViewModel (StateFlow) → repositorios (interfaz + implementación) → Room (`cuidados.db` v4), Retrofit (APIs remotas) y DataStore (preferencias).
+
+![Diagrama de clases · segundo momento · arquitectura](docs/diseno/Diagrama_Clases_Momento2_Arquitectura.svg)
+
+Fuente PlantUML: [`Diagrama_Clases_Momento2_Arquitectura.puml`](docs/diseno/Diagrama_Clases_Momento2_Arquitectura.puml) · también en [PNG](docs/diseno/Diagrama_Clases_Momento2_Arquitectura.png)
 
 ### Conceptos de POO aplicados
 
@@ -138,8 +160,8 @@ equipo-5-proyecto-prograiii/
 │       │   └── MainActivity.kt
 │       └── res/               # Recursos de Android
 ├── docs/
-│   ├── Diagrama_Clases_Momento1.png
-│   └── diseno/                # Diseños y bocetos
+│   ├── Diagrama_Clases_Momento1.png   # Diagrama del primer momento
+│   └── diseno/                # Diseños, bocetos y diagramas del segundo momento
 ├── gradle/
 └── README.md
 ```
@@ -178,5 +200,3 @@ Cada integrante desarrolla su módulo en una rama, utiliza commits descriptivos 
 ---
 
 **Proyecto con fines académicos.** La aplicación no sustituye la orientación de profesionales de la salud.
-
-![Diagrama de clases del Sistema de Cuidados](docs/Diagrama_Clases_Momento1.png)
