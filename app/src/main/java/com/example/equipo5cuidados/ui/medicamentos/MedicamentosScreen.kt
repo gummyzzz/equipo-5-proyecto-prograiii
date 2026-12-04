@@ -10,17 +10,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,73 +38,60 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.equipo5cuidados.data.DatosMedicamentos
-import com.example.equipo5cuidados.data.MedicamentosCacheRepository
-import com.example.equipo5cuidados.data.local.AppDatabase
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.equipo5cuidados.data.local.entity.MedicamentoCacheEntity
-import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.HabitoMedicamento
-import com.example.equipo5cuidados.util.Resultado
-import kotlinx.coroutines.launch
+
+private val EsquinaTarjetaAyni = RoundedCornerShape(20.dp)
+private const val ALTURA_MINIMA_ACCESIBLE_DP = 48
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MedicamentosScreen(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: MedicamentosViewModel = viewModel(factory = MedicamentosViewModel.Factory)
 ) {
-    val context = LocalContext.current
-    val repositorioCache = remember(context) {
-        val db = AppDatabase.obtener(context)
-        MedicamentosCacheRepository(
-            api = RetrofitClient.cimaApi,
-            dao = db.medicamentoCacheDao()
-        )
-    }
-    val medicamentosEnCache by repositorioCache.observarCache().collectAsState(initial = emptyList())
-
-    val medicamentos = remember {
-        mutableStateListOf<HabitoMedicamento>().apply {
-            addAll(DatosMedicamentos.medicamentosIniciales)
-        }
-    }
-    var soloStockBajo by remember { mutableStateOf(false) }
-    var consultaCima by remember { mutableStateOf("losartan") }
-    var cargandoCima by remember { mutableStateOf(false) }
-    var estadoCima by remember { mutableStateOf<String?>(null) }
-
+    val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
-    val listaVisible = remember(medicamentos.size, medicamentos.toList(), soloStockBajo) {
-        if (soloStockBajo) {
-            medicamentos.filter { med ->
-                med.inventario?.estaBajo(med.cantidadPorToma) == true
-            }
-        } else {
-            medicamentos.toList()
+    LaunchedEffect(uiState.mensajeSnackbar) {
+        val mensaje = uiState.mensajeSnackbar
+        if (mensaje != null) {
+            snackbarHostState.showSnackbar(mensaje)
+            viewModel.consumirSnackbar()
         }
     }
+
+    val listaVisible = uiState.listaVisible
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Medicamentos") }
+                title = {
+                    Text(
+                        text = "Medicamentos",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
@@ -105,95 +101,132 @@ fun MedicamentosScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item {
+                EncabezadoMedicamentosCard(
+                    totalMedicamentos = uiState.medicamentos.size,
+                    cantidadStockBajo = uiState.cantidadStockBajo,
+                    cantidadCache = uiState.cacheMedicamentos.size
+                )
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = EsquinaTarjetaAyni,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = "Consulta CIMA (AEMPS) · Caché Room",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Información de referencia, verifique con su farmacéutico.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Buscar en CIMA",
+                                    tint = MaterialTheme.colorScheme.onSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Consulta CIMA (AEMPS) · Caché Room",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = "Información de referencia, verifique con su farmacéutico.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
-                                value = consultaCima,
-                                onValueChange = { consultaCima = it },
+                                value = uiState.consultaCima,
+                                onValueChange = viewModel::actualizarConsultaCima,
                                 label = { Text("Principio activo o nombre") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
                             )
                             Button(
-                                enabled = !cargandoCima,
-                                onClick = {
-                                    val termino = consultaCima.trim()
-                                    if (termino.isBlank()) {
-                                        estadoCima = "Escribe un término para buscar en CIMA."
-                                        return@Button
-                                    }
-                                    cargandoCima = true
-                                    estadoCima = null
-                                    scope.launch {
-                                        when (val res = repositorioCache.sincronizarPorNombre(termino)) {
-                                            is Resultado.Exito -> {
-                                                estadoCima = "Guardados ${res.datos} registros en caché local."
-                                            }
-                                            is Resultado.Error -> {
-                                                estadoCima = res.mensaje
-                                            }
-                                        }
-                                        cargandoCima = false
-                                    }
-                                }
+                                enabled = !uiState.cargandoCima,
+                                onClick = viewModel::buscarEnCima,
+                                modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
                             ) {
-                                if (cargandoCima) {
+                                if (uiState.cargandoCima) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
                                     )
                                 } else {
-                                    Text("Buscar")
+                                    Text(
+                                        text = "Buscar",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
-                        if (estadoCima != null) {
+
+                        if (uiState.errorCima != null) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = estadoCima.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
+                                text = uiState.errorCima.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else if (uiState.mensajeCima != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = uiState.mensajeCima.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }
                 }
             }
 
-            if (medicamentosEnCache.isNotEmpty()) {
+            if (uiState.cacheMedicamentos.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Guardados en caché (Room · ${medicamentosEnCache.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        text = "Guardados en caché (Room · ${uiState.cacheMedicamentos.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                 }
                 items(
-                    items = medicamentosEnCache.take(8),
+                    items = uiState.cacheMedicamentos.take(8),
                     key = { "cache_${it.nregistro}" }
                 ) { itemCache ->
                     MedicamentoCacheCard(item = itemCache)
@@ -207,18 +240,25 @@ fun MedicamentosScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (soloStockBajo) {
-                            "Medicamentos con stock bajo (${listaVisible.size})"
+                        text = if (uiState.soloStockBajo) {
+                            "Con stock bajo (${listaVisible.size})"
                         } else {
                             "Mis medicamentos (${listaVisible.size})"
                         },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
-                        onClick = { soloStockBajo = !soloStockBajo }
+                        onClick = viewModel::alternarSoloStockBajo,
+                        modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
                     ) {
-                        Text(if (soloStockBajo) "Ver todos" else "Solo stock bajo")
+                        Text(
+                            text = if (uiState.soloStockBajo) "Ver todos" else "Solo stock bajo",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
@@ -229,41 +269,66 @@ fun MedicamentosScreen(
             ) { medicamento ->
                 MedicamentoCard(
                     medicamento = medicamento,
-                    onRegistrarToma = {
-                        val indice = medicamentos.indexOfFirst { it.id == medicamento.id }
-                        if (indice >= 0) {
-                            val actual = medicamentos[indice]
-                            val inventarioActual = actual.inventario
-                            val nuevoInventario = inventarioActual?.descontar(actual.cantidadPorToma)
-                            medicamentos[indice] = actual.copy(
-                                inventario = nuevoInventario
-                            )
-                            scope.launch {
-                                val mensaje = if (nuevoInventario != null && nuevoInventario.estaBajo(actual.cantidadPorToma)) {
-                                    "Toma registrada de ${actual.nombre}. Stock bajo: quedan ${nuevoInventario.cantidadDisponible} ${actual.unidad}."
-                                } else {
-                                    "Toma registrada de ${actual.nombre}."
-                                }
-                                snackbarHostState.showSnackbar(mensaje)
-                            }
-                        }
-                    },
-                    onReponer = {
-                        val indice = medicamentos.indexOfFirst { it.id == medicamento.id }
-                        if (indice >= 0) {
-                            val actual = medicamentos[indice]
-                            val inventarioActual = actual.inventario
-                            if (inventarioActual != null) {
-                                val repuesto = inventarioActual.reponer(5.0)
-                                medicamentos[indice] = actual.copy(inventario = repuesto)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "Se añadieron 5 ${actual.unidad} a ${actual.nombre} (total: ${repuesto.cantidadDisponible})."
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    onRegistrarToma = { viewModel.registrarToma(medicamento.id) },
+                    onReponer = { viewModel.reponerInventario(medicamento.id, 5.0) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EncabezadoMedicamentosCard(
+    totalMedicamentos: Int,
+    cantidadStockBajo: Int,
+    cantidadCache: Int
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = EsquinaTarjetaAyni,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Medication,
+                    contentDescription = "Resumen de medicamentos",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Control de medicamentos",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val resumen = if (cantidadStockBajo > 0) {
+                    "$totalMedicamentos activos · $cantidadStockBajo con stock bajo · $cantidadCache en caché"
+                } else {
+                    "$totalMedicamentos activos · Todo con buen stock · $cantidadCache en caché"
+                }
+                Text(
+                    text = resumen,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -274,27 +339,54 @@ fun MedicamentosScreen(
 private fun MedicamentoCacheCard(item: MedicamentoCacheEntity) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = EsquinaTarjetaAyni,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = item.nombre,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "N.º reg: ${item.nregistro} · Lab: ${item.laboratorio ?: "No especificado"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = if (item.requiereReceta) "Requiere receta médica" else "Sin receta / consultar prospecto",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Medicamento guardado en caché",
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.nombre,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "N.º reg: ${item.nregistro} · Lab: ${item.laboratorio ?: "No especificado"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (item.requiereReceta) "Requiere receta médica" else "Sin receta / consultar prospecto",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 }
@@ -311,26 +403,40 @@ private fun MedicamentoCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = EsquinaTarjetaAyni,
         colors = CardDefaults.cardColors(
             containerColor = if (stockBajo) {
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+                MaterialTheme.colorScheme.errorContainer
             } else {
                 MaterialTheme.colorScheme.surface
+            },
+            contentColor = if (stockBajo) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
             }
         )
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(14.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(colorIndicador)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                        .background(colorIndicador.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (stockBajo) Icons.Default.Warning else Icons.Default.Medication,
+                        contentDescription = if (stockBajo) "Alerta de stock bajo" else "Medicamento ${medicamento.nombre}",
+                        tint = if (stockBajo) MaterialTheme.colorScheme.onErrorContainer else colorIndicador,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = medicamento.nombre,
@@ -344,11 +450,10 @@ private fun MedicamentoCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Programación: ${medicamento.programacion.descripcion()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodyMedium
             )
 
             if (inventario != null) {
@@ -360,10 +465,10 @@ private fun MedicamentoCard(
                 }
                 Text(
                     text = textoStock,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (stockBajo) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (stockBajo) FontWeight.Bold else FontWeight.Normal,
                     color = if (stockBajo) {
-                        MaterialTheme.colorScheme.error
+                        MaterialTheme.colorScheme.onErrorContainer
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
@@ -372,35 +477,45 @@ private fun MedicamentoCard(
 
             val avisos = medicamento.avisosPrevios()
             if (avisos.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 avisos.forEach { aviso ->
-                    val prefijo = if (aviso.requiereConfirmacion) "⚠️ Requiere confirmación: " else "• "
+                    val prefijo = if (aviso.requiereConfirmacion) "Requiere confirmación: " else "Aviso: "
                     Text(
                         text = "$prefijo${aviso.texto}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (aviso.requiereConfirmacion) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Button(
                     onClick = onRegistrarToma,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
                 ) {
-                    Text("Registrar toma")
+                    Text(
+                        text = "Registrar toma",
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
                 if (inventario != null) {
                     OutlinedButton(
                         onClick = onReponer,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
                     ) {
-                        Text("Reponer (+5)")
+                        Text(
+                            text = "Reponer (+5)",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
@@ -418,6 +533,6 @@ private fun parseColorHex(hex: String): Color {
             Color(valor)
         }
     } catch (_: Exception) {
-        Color(0xFF2563EB)
+        Color(0xFF2A6F97)
     }
 }

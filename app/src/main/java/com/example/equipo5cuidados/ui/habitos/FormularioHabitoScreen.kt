@@ -274,6 +274,11 @@ fun CamposRutina(datos: FormularioHabitoDatos, onCambiar: (FormularioHabitoDatos
 /** Qué se mide, en qué unidad y el rango de valores posibles. */
 @Composable
 fun CamposMedicion(datos: FormularioHabitoDatos, onCambiar: (FormularioHabitoDatos) -> Unit) {
+    Text(
+        "Nota: Este hábito es para registrar manualmente valores medidos con tus instrumentos (tensiómetro, termómetro, etc.). La app no realiza mediciones automáticas.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary
+    )
     CampoTexto("Qué se mide (por ejemplo: Temperatura)", datos.tipoMedicion) {
         onCambiar(datos.copy(tipoMedicion = it))
     }

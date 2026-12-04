@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -28,10 +30,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.equipo5cuidados.R
 import com.example.equipo5cuidados.data.DatosHabitos
 import com.example.equipo5cuidados.data.DatosPersonas
 import com.example.equipo5cuidados.data.nombrePlanPara
@@ -138,22 +142,37 @@ fun PlanContenido(
     onAlternarLeida: (String) -> Unit = {}
 ) {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
+    var mostrandoAyuda by rememberSaveable { mutableStateOf(false) }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
     val plan = estado.planSeleccionado
     val persona = estado.personaActual
 
+    if (mostrandoAyuda) {
+        AyudaPlanDialog(onCerrar = { mostrandoAyuda = false })
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(title = {
-                Column {
-                    Text("Plan de cuidados")
-                    Text(
-                        plan?.nombre ?: persona?.let { "${it.nombre} · todavía sin plan" } ?: "",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Plan de cuidados")
+                        Text(
+                            plan?.nombre ?: persona?.let { "${it.nombre} · todavía sin plan" } ?: "",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { mostrandoAyuda = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_info),
+                            contentDescription = "Cómo funciona esta pantalla"
+                        )
+                    }
                 }
-            })
+            )
         },
         floatingActionButton = {
             // Se muestra aunque la persona no tenga plan: el plan se crea con el primer hábito.
@@ -169,11 +188,16 @@ fun PlanContenido(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
-            persona?.let { CuidadaPor(it.cuidadoPor) }
-            if (persona != null) {
-                ResumenPlanCard(estado.resumenPlan(LocalDate.now()))
+            persona?.let {
+                val hoy = LocalDate.now()
+                EncabezadoPlan(
+                    nombre = it.nombre,
+                    cuidadoPor = it.cuidadoPor,
+                    vigentes = plan?.habitosVigentes(hoy).orEmpty(),
+                    // Sin hábitos: se muestra el mensaje amable del resumen del plan.
+                    mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
+                )
             }
-            TarjetaHitosCuidador(estado.hitos)
 
             PrimaryTabRow(selectedTabIndex = pestana) {
                 pestanas.forEachIndexed { indice, titulo ->
@@ -239,20 +263,30 @@ fun PestanaHabitos(
 
     when {
         estado.personas.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
-        // Persona sin plan, o con un plan sin ningún hábito.
-        estado.planSeleccionado?.habitos.isNullOrEmpty() ->
-            EstadoVacio("Todavía no tiene hábitos.\nToca «Nuevo hábito» para agregar el primero.")
-        habitos.isEmpty() -> EstadoVacio("No hay hábitos para mostrar")
         else -> LazyColumn(
             contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(habitos, key = { it.id }) { habito ->
-                HabitoCard(
-                    habito,
-                    onAlternarActivo = { onAlternarActivo(habito) },
-                    onEliminar = { idAEliminar = habito.id }
-                )
+            if (estado.hitos.isNotEmpty()) {
+                item(key = "hitos_cuidador") {
+                    TarjetaHitosCuidador(estado.hitos)
+                }
+            }
+            when {
+                // Persona sin plan, o con un plan sin ningún hábito.
+                estado.planSeleccionado?.habitos.isNullOrEmpty() -> item(key = "vacio_sin_habitos") {
+                    EstadoVacio("Todavía no tiene hábitos.\nToca «Nuevo hábito» para agregar el primero.")
+                }
+                habitos.isEmpty() -> item(key = "vacio_filtrado") {
+                    EstadoVacio("No hay hábitos para mostrar")
+                }
+                else -> items(habitos, key = { it.id }) { habito ->
+                    HabitoCard(
+                        habito,
+                        onAlternarActivo = { onAlternarActivo(habito) },
+                        onEliminar = { idAEliminar = habito.id }
+                    )
+                }
             }
         }
     }
