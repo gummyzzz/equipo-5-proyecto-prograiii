@@ -46,12 +46,14 @@ Esta base la usan las 4 áreas. Aquí se explica qué trae y **cómo agrega cada
 |---|---|---|
 | 1 | `planes_cuidado`, `habitos`, `pasos_rutina` (área 2) | — |
 | 2 | `recomendaciones_cache` (área 2) | `MIGRACION_1_2` |
+| 3 | `personas`, `contactos_emergencia` (área 1) | `MIGRACION_2_3` |
+| 4 | `medicamentos_cache` (área 3) | `MIGRACION_3_4` |
 
-Ejemplo: si tu tabla es la versión 3, en el `companion object` de `AppDatabase`:
+La versión actual es la **4**. Ejemplo: si tu tabla es la próxima (versión 5), en el `companion object` de `AppDatabase`:
 
 ```kotlin
-/** De la versión 2 a la 3: agrega la tabla `x` (área N). */
-private val MIGRACION_2_3 = object : Migration(2, 3) {
+/** De la versión 4 a la 5: agrega la tabla `x` (área N). */
+private val MIGRACION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS `x` (" +
@@ -64,7 +66,7 @@ private val MIGRACION_2_3 = object : Migration(2, 3) {
 }
 ```
 
-y en el builder: `.addMigrations(MIGRACION_1_2, MIGRACION_2_3)`.
+subir `version = 5` en `@Database` y, en el builder: `.addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5)`.
 
 El SQL debe tener **exactamente** las columnas, tipos y `NOT NULL` que genera Room para tu entidad; si no coinciden, la app se cierra al abrir la base. Equivalencias:
 - `String` → `TEXT NOT NULL`; `String?` → `TEXT`
