@@ -18,18 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -129,14 +125,15 @@ fun MedicamentosScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.secondary),
+                                    .background(MaterialTheme.colorScheme.secondary)
+                                    .semantics { contentDescription = "Buscar en CIMA" },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = "Buscar en CIMA",
-                                    tint = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.size(22.dp)
+                                Text(
+                                    text = "C",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondary
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
@@ -302,14 +299,15 @@ private fun EncabezadoMedicamentosCard(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .semantics { contentDescription = "Resumen de medicamentos" },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Medication,
-                    contentDescription = "Resumen de medicamentos",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(28.dp)
+                Text(
+                    text = "$totalMedicamentos",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -356,14 +354,15 @@ private fun MedicamentoCacheCard(item: MedicamentoCacheEntity) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer),
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .semantics { contentDescription = "Medicamento guardado en caché" },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Medicamento guardado en caché",
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(22.dp)
+                Text(
+                    text = "OK",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -427,14 +426,21 @@ private fun MedicamentoCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(colorIndicador.copy(alpha = 0.18f)),
+                        .background(colorIndicador.copy(alpha = 0.18f))
+                        .semantics {
+                            contentDescription = if (stockBajo) {
+                                "Alerta de stock bajo"
+                            } else {
+                                "Medicamento ${medicamento.nombre}"
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (stockBajo) Icons.Default.Warning else Icons.Default.Medication,
-                        contentDescription = if (stockBajo) "Alerta de stock bajo" else "Medicamento ${medicamento.nombre}",
-                        tint = if (stockBajo) MaterialTheme.colorScheme.onErrorContainer else colorIndicador,
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = if (stockBajo) "!" else medicamento.nombre.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (stockBajo) MaterialTheme.colorScheme.onErrorContainer else colorIndicador
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
