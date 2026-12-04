@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +65,7 @@ fun MedicamentosScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var mostrarDialogoAgregar by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.mensajeSnackbar) {
         val mensaje = uiState.mensajeSnackbar
@@ -92,6 +97,23 @@ fun MedicamentosScreen(
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
+        if (mostrarDialogoAgregar) {
+            AgregarMedicamentoDialog(
+                onDismiss = { mostrarDialogoAgregar = false },
+                onConfirmar = { nombre, dosis, cantidadToma, unidad, stockInicial ->
+                    val agregado = viewModel.agregarMedicamento(
+                        nombre = nombre,
+                        dosisIndicada = dosis,
+                        cantidadPorToma = cantidadToma,
+                        unidad = unidad,
+                        stockInicial = stockInicial
+                    )
+                    if (agregado) {
+                        mostrarDialogoAgregar = false
+                    }
+                }
+            )
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -233,7 +255,7 @@ fun MedicamentosScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -247,14 +269,27 @@ fun MedicamentosScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = viewModel::alternarSoloStockBajo,
                         modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
                     ) {
                         Text(
-                            text = if (uiState.soloStockBajo) "Ver todos" else "Solo stock bajo",
+                            text = if (uiState.soloStockBajo) "Todos" else "Stock bajo",
                             style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Button(
+                        onClick = { mostrarDialogoAgregar = true },
+                        modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Text(
+                            text = "+ Añadir",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -541,4 +576,123 @@ private fun parseColorHex(hex: String): Color {
     } catch (_: Exception) {
         Color(0xFF2A6F97)
     }
+}
+
+
+@Composable
+private fun AgregarMedicamentoDialog(
+    onDismiss: () -> Unit,
+    onConfirmar: (
+        nombre: String,
+        dosisIndicada: String,
+        cantidadPorToma: Double,
+        unidad: String,
+        stockInicial: Double
+    ) -> Unit
+) {
+    var nombre by remember { mutableStateOf("") }
+    var dosis by remember { mutableStateOf("") }
+    var cantidadTomaTexto by remember { mutableStateOf("1") }
+    var unidad by remember { mutableStateOf("tableta") }
+    var stockTexto by remember { mutableStateOf("10") }
+    var errorFormulario by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Añadir medicamento",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = {
+                        nombre = it
+                        errorFormulario = null
+                    },
+                    label = { Text("Nombre (ej. Ibuprofeno)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dosis,
+                    onValueChange = {
+                        dosis = it
+                        errorFormulario = null
+                    },
+                    label = { Text("Dosis indicada (ej. 400 mg)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = cantidadTomaTexto,
+                        onValueChange = {
+                            cantidadTomaTexto = it
+                            errorFormulario = null
+                        },
+                        label = { Text("Por toma") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = unidad,
+                        onValueChange = {
+                            unidad = it
+                            errorFormulario = null
+                        },
+                        label = { Text("Unidad") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = stockTexto,
+                    onValueChange = {
+                        stockTexto = it
+                        errorFormulario = null
+                    },
+                    label = { Text("Stock inicial") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorFormulario != null) {
+                    Text(
+                        text = errorFormulario.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cantidadToma = cantidadTomaTexto.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    val stockInicial = stockTexto.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    if (nombre.isBlank() || dosis.isBlank() || cantidadToma <= 0.0) {
+                        errorFormulario = "Ingresa nombre, dosis y cantidad por toma mayor a 0."
+                    } else {
+                        onConfirmar(nombre, dosis, cantidadToma, unidad, stockInicial)
+                    }
+                },
+                modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
 }

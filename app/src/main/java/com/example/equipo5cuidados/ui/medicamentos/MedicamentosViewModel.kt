@@ -180,6 +180,59 @@ class MedicamentosViewModel(
         }
     }
 
+    fun agregarMedicamento(
+        nombre: String,
+        dosisIndicada: String,
+        cantidadPorToma: Double = 1.0,
+        unidad: String = "tableta",
+        stockInicial: Double = 10.0,
+        umbralDosis: Int = 3,
+        descripcion: String = "Añadido desde Medicamentos",
+        referenciaCima: String? = null
+    ): Boolean {
+        val nombreLimpio = nombre.trim()
+        val dosisLimpia = dosisIndicada.trim()
+        val unidadLimpia = unidad.trim().ifBlank { "tableta" }
+
+        if (nombreLimpio.isBlank() || dosisLimpia.isBlank() || cantidadPorToma <= 0.0) {
+            _mensajeSnackbar.value = "Completa nombre, dosis y cantidad por toma válida."
+            return false
+        }
+
+        val nuevoId = (_medicamentos.value.maxOfOrNull { it.id } ?: 300L) + 1L
+        val tituloFinal = if (!referenciaCima.isNullOrBlank()) {
+            "$nombreLimpio $dosisLimpia (Ref. CIMA: ${referenciaCima.trim()})"
+        } else {
+            "$nombreLimpio $dosisLimpia"
+        }
+
+        val nuevoMedicamento = com.example.equipo5cuidados.model.HabitoMedicamento(
+            id = nuevoId,
+            titulo = tituloFinal,
+            descripcion = descripcion.trim(),
+            fechaInicio = java.time.LocalDate.now(),
+            fechaFin = null,
+            activo = true,
+            programacion = com.example.equipo5cuidados.model.Programacion(
+                frecuencia = com.example.equipo5cuidados.model.Frecuencia.DIARIA,
+                horas = listOf(java.time.LocalTime.of(8, 0))
+            ),
+            nombre = nombreLimpio,
+            dosisIndicada = dosisLimpia,
+            cantidadPorToma = cantidadPorToma,
+            unidad = unidadLimpia,
+            colorIdentificacion = "#2563EB",
+            inventario = com.example.equipo5cuidados.model.Inventario(
+                cantidadDisponible = stockInicial.coerceAtLeast(0.0),
+                umbralDosis = umbralDosis.coerceAtLeast(1)
+            )
+        )
+
+        _medicamentos.update { actuales -> actuales + nuevoMedicamento }
+        _mensajeSnackbar.value = "Se añadió ${nuevoMedicamento.nombre} (${nuevoMedicamento.dosisIndicada})."
+        return true
+    }
+
     fun consumirSnackbar() {
         _mensajeSnackbar.value = null
     }
