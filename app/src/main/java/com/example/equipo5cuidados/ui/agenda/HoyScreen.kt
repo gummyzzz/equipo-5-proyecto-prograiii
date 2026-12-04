@@ -2,6 +2,7 @@
 package com.example.equipo5cuidados.ui.agenda
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +31,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.equipo5cuidados.model.Persona
@@ -56,7 +60,6 @@ import com.example.equipo5cuidados.model.EstadoEvento
 import com.example.equipo5cuidados.model.EventoAgenda
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Habito
-import com.example.equipo5cuidados.model.HabitoMedicamento
 import com.example.equipo5cuidados.model.HabitoMedicion
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
@@ -144,8 +147,10 @@ fun HoyScreen(
         it.horaVigente().hour >= 19
     }
 
+    val avisos = remember { SnackbarHostState() }
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(avisos) },
 
         topBar = {
             TopAppBar(
@@ -161,6 +166,7 @@ fun HoyScreen(
                     }
                 },
                 actions = {
+                    LecturaRecordatorios(eventosVisibles, avisos)
                     TextButton(onClick = { mostrarHistorial = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Historial")
                     }
@@ -186,7 +192,7 @@ fun HoyScreen(
             ) {
 
                 FilterChip(
-                    selected = personaSeleccionada == null,
+                    modifier = Modifier.heightIn(min = 48.dp),                    selected = personaSeleccionada == null,
                     onClick = {
                         personaSeleccionada = null
                     },
@@ -200,7 +206,7 @@ fun HoyScreen(
                 personas.forEach { persona ->
 
                     FilterChip(
-                        selected = personaSeleccionada == persona.id,
+                    modifier = Modifier.heightIn(min = 48.dp),                        selected = personaSeleccionada == persona.id,
                         onClick = {
                             personaSeleccionada = persona.id
                         },
@@ -224,7 +230,7 @@ fun HoyScreen(
             LinearProgressIndicator(
                 progress = { avance },
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
+                color = if (isSystemInDarkTheme()) AzulCuidadoNoche else AzulCuidado,
                 trackColor = MaterialTheme.colorScheme.primaryContainer
             )
 
@@ -520,11 +526,18 @@ private fun TarjetaAgendaInicial(
         30
     )
 
+    val oscuro = isSystemInDarkTheme()
+    val acento = when {
+        atrasada -> if (oscuro) AmbarNoche else Ambar
+        realizada -> if (oscuro) VerdeSalviaNoche else VerdeSalvia
+        else -> if (oscuro) AzulCuidadoNoche else AzulCuidado
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (atrasada) {
+            containerColor = if (atrasada && !oscuro) {
                 AmbarClaro
             } else {
                 MaterialTheme.colorScheme.surfaceVariant
@@ -549,13 +562,21 @@ private fun TarjetaAgendaInicial(
                 )
 
                 Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .background(
-                            colorIndicador,
-                            CircleShape
-                        )
-                )
+                    modifier = Modifier.size(32.dp).background(acento.copy(alpha = 0.16f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = when {
+                            realizada -> "✓"
+                            omitida -> "×"
+                            atrasada -> "!"
+                            pospuesta -> "↷"
+                            else -> "•"
+                        },
+                        color = acento,
+                        modifier = Modifier.clearAndSetSemantics { }
+                    )
+                }
 
                 Column {
 
@@ -566,6 +587,8 @@ private fun TarjetaAgendaInicial(
                     )
 
                     Text(
+                        modifier = Modifier.background(colorIndicador.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         text = nombrePersona,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -705,7 +728,7 @@ private fun HistorialHoy(
                     ) { Text("Siguiente") }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = historial.personaId == null, onClick = { viewModel.seleccionarPersonaHistorial(null) },
+                    FilterChip(modifier = Modifier.heightIn(min = 48.dp), selected = historial.personaId == null, onClick = { viewModel.seleccionarPersonaHistorial(null) },
                         label = { Text("Todas") })
                     perfiles.forEach { (id, nombre) ->
                         FilterChip(selected = historial.personaId == id,
