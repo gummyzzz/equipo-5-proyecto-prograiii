@@ -5,14 +5,11 @@ import com.example.equipo5cuidados.data.local.dao.PlanDao
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.PlanCuidado
-import com.example.equipo5cuidados.model.Programacion
-import com.example.equipo5cuidados.model.Recomendacion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
-import java.time.LocalTime
 
 /**
  * Implementación de [HabitosRepository] con Room.
@@ -73,19 +70,6 @@ class HabitosRepositoryImpl(
     /** Actualiza solo la columna `activo` del hábito. */
     override suspend fun cambiarActivo(habitoId: Long, activo: Boolean) {
         habitoDao.cambiarActivo(habitoId, activo)
-    }
-
-    /** Crea un [HabitoRutina] sin pasos a partir de la recomendación y lo guarda. */
-    override suspend fun agregarDesdeRecomendacion(planId: Long, recomendacion: Recomendacion) {
-        val habito = HabitoRutina(
-            id = System.currentTimeMillis(),
-            titulo = recomendacion.titulo,
-            descripcion = "Recomendación general de MyHealthfinder.",
-            fechaInicio = LocalDate.now(),
-            programacion = Programacion(horas = listOf(LocalTime.of(9, 0))),
-            categoria = "Recomendación"
-        )
-        agregarHabito(planId, habito)
     }
 
     /**
