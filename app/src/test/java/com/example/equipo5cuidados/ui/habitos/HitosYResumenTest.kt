@@ -62,6 +62,53 @@ class HitosYResumenTest {
         assertTrue(hitos.getValue("espiritu_ayni").completado)
     }
 
+    /**
+     * Simula lo que el ViewModel anota en DataStore: solo se guarda la persona
+     * si la acción organiza el plan ([organizaElPlan]).
+     */
+    private fun personasOrganizadasTras(acciones: List<Pair<Long, AccionPlan>>): Set<Long> =
+        acciones.filter { (_, accion) -> organizaElPlan(accion) }.map { it.first }.toSet()
+
+    private fun espirituAyniCompletado(personas: Set<Long>): Boolean =
+        calcularHitos(emptyList(), ProgresoPlanPreferencias(personasOrganizadasIds = personas))
+            .first { it.id == "espiritu_ayni" }.completado
+
+    @Test
+    fun espirituAyni_construirElPlanDeDosPersonas_seGana() {
+        // Las tres acciones que construyen un plan cuentan.
+        assertTrue(organizaElPlan(AccionPlan.CREAR_HABITO))
+        assertTrue(organizaElPlan(AccionPlan.AGREGAR_RECOMENDACION))
+        assertTrue(organizaElPlan(AccionPlan.CAMBIAR_ACTIVO))
+
+        val personas = personasOrganizadasTras(
+            listOf(1L to AccionPlan.CREAR_HABITO, 2L to AccionPlan.AGREGAR_RECOMENDACION)
+        )
+        assertTrue(espirituAyniCompletado(personas))
+
+        val conInterruptor = personasOrganizadasTras(
+            listOf(1L to AccionPlan.CAMBIAR_ACTIVO, 2L to AccionPlan.CAMBIAR_ACTIVO)
+        )
+        assertTrue(espirituAyniCompletado(conInterruptor))
+    }
+
+    @Test
+    fun espirituAyni_soloBorrarHabitos_noSeGana() {
+        assertFalse(organizaElPlan(AccionPlan.ELIMINAR_HABITO))
+
+        // Deslizar + Deshacer en los planes de dos personas no debe ganar el logro.
+        val personas = personasOrganizadasTras(
+            listOf(1L to AccionPlan.ELIMINAR_HABITO, 2L to AccionPlan.ELIMINAR_HABITO)
+        )
+        assertTrue(personas.isEmpty())
+        assertFalse(espirituAyniCompletado(personas))
+
+        // Organizar a una persona y solo borrar en la otra tampoco alcanza (1/2).
+        val mezcla = personasOrganizadasTras(
+            listOf(1L to AccionPlan.CREAR_HABITO, 2L to AccionPlan.ELIMINAR_HABITO)
+        )
+        assertFalse(espirituAyniCompletado(mezcla))
+    }
+
     @Test
     fun cuidadorInformado_tresLeidasSinAgregarAlPlan_noSeCompleta() {
         val progreso = ProgresoPlanPreferencias(

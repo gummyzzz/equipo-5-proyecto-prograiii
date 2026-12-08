@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -82,6 +83,28 @@ class PlanViewModel(
 
     /** Descarga del detalle en curso; se cancela si se cierra o se abre otro detalle. */
     private var trabajoDetalle: Job? = null
+
+    /**
+     * Último hábito borrado, para poder deshacer. Vive **solo en memoria**: es algo de unos
+     * segundos (lo que dura la Snackbar), por eso no se guarda en Room ni en DataStore.
+     */
+    private val _ultimoEliminado = MutableStateFlow<HabitoEliminado?>(null)
+
+    /** Hábito que se puede recuperar con "Deshacer", o null si no hay ninguno. */
+    val ultimoEliminado: StateFlow<HabitoEliminado?> = _ultimoEliminado.asStateFlow()
+
+    /**
+     * Cuántas veces se deshizo un borrado. La pantalla lo usa como key del estado de
+     * deslizamiento de cada tarjeta: al cambiar, el estado se crea de nuevo en "Settled".
+     * Así, si el hábito vuelve con el mismo id, la tarjeta no reaparece corrida ni invisible.
+     */
+    private val _restauraciones = MutableStateFlow(0)
+
+    /** Contador de "Deshacer" (ver [_restauraciones]). */
+    val restauraciones: StateFlow<Int> = _restauraciones.asStateFlow()
+
+    /** Borrado en curso; "Deshacer" espera a que termine para no volver a guardar antes de borrar. */
+    private var trabajoEliminar: Job? = null
 
     /**
      * Detalle de la recomendación abierta, o null si no hay ninguno abierto.
@@ -179,33 +202,43 @@ class PlanViewModel(
         val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
             habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
+            if (personaId != null) registrarAvance(personaId, AccionPlan.CAMBIAR_ACTIVO)
         }
     }
 
     /**
-     * Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada.
-     * Si la persona todavía no tiene plan, primero se crea.
+     * Anota en DataStore el avance de los hitos por una [accion] sobre el plan de [personaId].
+     * Si la acción cuenta para "Espíritu Ayni" lo decide [organizaElPlan] (función pura y probada),
+     * así la regla está en un solo lugar.
      */
-    fun agregarDesdeRecomendacion(recomendacion: Recomendacion) {
-        val persona = uiState.value.personaActual ?: return
-        viewModelScope.launch {
-            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
-            habitosRepositorio.agregarDesdeRecomendacion(planId, recomendacion)
-            preferencias.registrarRecomendacionAgregada(persona.id)
+    private suspend fun registrarAvance(personaId: Long, accion: AccionPlan) {
+        when (accion) {
+            AccionPlan.CREAR_HABITO -> preferencias.registrarHabitoCreado(personaId)
+            AccionPlan.AGREGAR_RECOMENDACION -> preferencias.registrarRecomendacionAgregada(personaId)
+            AccionPlan.CAMBIAR_ACTIVO, AccionPlan.ELIMINAR_HABITO -> {}
         }
+        if (organizaElPlan(accion)) preferencias.registrarPersonaOrganizada(personaId)
     }
 
     /**
      * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
      * Si la persona todavía no tiene plan, primero se crea.
+     *
+     * Las recomendaciones ya no se guardan directo: abren el mismo formulario ya lleno
+     * ([datosDesdeRecomendacion]). Por eso este es el único punto de guardado, y [desdeRecomendacion]
+     * solo decide qué hito avanza:
+     * - `true`: "Cuidador informado" (agregó una recomendación al plan);
+     * - `false`: "Primer paso" (creó un hábito desde cero).
      */
-    fun agregarHabito(habito: Habito) {
+    fun agregarHabito(habito: Habito, desdeRecomendacion: Boolean = false) {
         val persona = uiState.value.personaActual ?: return
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarHabito(planId, habito)
-            preferencias.registrarHabitoCreado(persona.id)
+            registrarAvance(
+                persona.id,
+                if (desdeRecomendacion) AccionPlan.AGREGAR_RECOMENDACION else AccionPlan.CREAR_HABITO
+            )
         }
     }
 
@@ -236,13 +269,45 @@ class PlanViewModel(
         _detalle.value = null
     }
 
-    /** Borra el hábito [habitoId] (la pantalla ya pidió confirmación). */
-    fun eliminarHabito(habitoId: Long) {
-        val personaId = uiState.value.personaSeleccionada
-        viewModelScope.launch {
-            habitosRepositorio.eliminarHabito(habitoId)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
+    /**
+     * Borra el [habito] sin pedir confirmación: en su lugar, la pantalla muestra una Snackbar
+     * con "Deshacer". Antes de borrar se guarda en memoria el hábito completo (con sus pasos)
+     * y el id de su plan, que es lo que hace falta para volver a guardarlo igual.
+     *
+     * Solo se recuerda el último: si se borra otro, el anterior ya no se puede recuperar.
+     *
+     * Borrar no avanza ningún hito: `organizaElPlan(ELIMINAR_HABITO)` es false (si contara,
+     * deslizar + "Deshacer" ganaría "Espíritu Ayni" sin organizar nada).
+     */
+    fun eliminarHabito(habito: Habito) {
+        val planId = uiState.value.planes
+            .firstOrNull { plan -> plan.habitos.any { it.id == habito.id } }?.id ?: return
+        _ultimoEliminado.value = HabitoEliminado(habito, planId)
+        trabajoEliminar = viewModelScope.launch {
+            habitosRepositorio.eliminarHabito(habito.id)
         }
+    }
+
+    /**
+     * Vuelve a guardar el último hábito borrado, con el **mismo id** y sus pasos.
+     * No hace falta cambiar el repositorio: `agregarHabito` guarda con REPLACE, así que
+     * reinsertar la misma fila deja el hábito exactamente como estaba.
+     */
+    fun deshacerEliminacion() {
+        val eliminado = _ultimoEliminado.value ?: return
+        _ultimoEliminado.value = null
+        _restauraciones.update { it + 1 }
+        val borrado = trabajoEliminar
+        viewModelScope.launch {
+            // Si el usuario toca Deshacer muy rápido, primero termina el borrado y luego se restaura.
+            borrado?.join()
+            habitosRepositorio.agregarHabito(eliminado.planId, eliminado.habito)
+        }
+    }
+
+    /** La Snackbar se cerró sin tocar "Deshacer": el borrado queda definitivo. */
+    fun olvidarEliminado() {
+        _ultimoEliminado.value = null
     }
 
     /**

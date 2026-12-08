@@ -1,6 +1,13 @@
 package com.example.equipo5cuidados.ui.habitos
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -20,16 +29,27 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -55,7 +75,9 @@ private enum class FiltroRecomendacion { TODAS, GUARDADAS, SIN_LEER }
  * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
  *
  * Navegación interna con estado (sin librería de navegación):
- * - `mostrandoFormulario`: lista ↔ formulario "Nuevo hábito";
+ * - `datosFormulario`: si no es null, se muestra el formulario con esos datos iniciales
+ *   (vacío para "Nuevo hábito", o lleno con [datosDesdeRecomendacion] para "Agregar recomendación");
+ * - `formularioDesdeRecomendacion`: recuerda de dónde vino, para que el ViewModel avance el hito correcto;
  * - `detalle` (del ViewModel): lista ↔ detalle de una recomendación.
  * El botón Atrás del teléfono cierra el formulario o el detalle.
  */
@@ -67,9 +89,24 @@ fun PlanScreen(
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
     val detalle by viewModel.detalle.collectAsStateWithLifecycle()
-    var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
+    val ultimoEliminado by viewModel.ultimoEliminado.collectAsStateWithLifecycle()
+    val restauraciones by viewModel.restauraciones.collectAsStateWithLifecycle()
+    // FormularioHabitoDatos es Serializable: rememberSaveable lo conserva si se gira el teléfono.
+    var datosFormulario by rememberSaveable { mutableStateOf<FormularioHabitoDatos?>(null) }
+    var formularioDesdeRecomendacion by rememberSaveable { mutableStateOf(false) }
     val plan = estado.planSeleccionado
     val persona = estado.personaActual
+
+    /** Abre el formulario lleno con la [recomendacion] (en vez de guardarla directo). */
+    fun abrirFormularioDesde(recomendacion: Recomendacion) {
+        datosFormulario = datosDesdeRecomendacion(recomendacion)
+        formularioDesdeRecomendacion = true
+    }
+
+    fun cerrarFormulario() {
+        datosFormulario = null
+        formularioDesdeRecomendacion = false
+    }
 
     val detalleAbierto = detalle
     if (detalleAbierto != null) {
@@ -78,7 +115,11 @@ fun PlanScreen(
         DetalleRecomendacionScreen(
             estado = detalleAbierto,
             yaAgregada = plan?.habitos.orEmpty().any { it.titulo == recomendacion.titulo },
-            onAgregar = { viewModel.agregarDesdeRecomendacion(recomendacion) },
+            // Se cierra el detalle y se abre el formulario ya lleno con la recomendación.
+            onAgregar = {
+                viewModel.cerrarDetalle()
+                abrirFormularioDesde(recomendacion)
+            },
             onReintentar = viewModel::reintentarDetalle,
             onVolver = viewModel::cerrarDetalle,
             guardada = recomendacion.id in estado.recomendacionesGuardadas,
@@ -89,15 +130,18 @@ fun PlanScreen(
     }
 
     // El formulario se abre aunque la persona no tenga plan: se crea al guardar.
-    if (mostrandoFormulario && persona != null) {
-        BackHandler { mostrandoFormulario = false }
+    val datosIniciales = datosFormulario
+    if (datosIniciales != null && persona != null) {
+        BackHandler { cerrarFormulario() }
         FormularioHabitoScreen(
             nombrePlan = plan?.nombre ?: nombrePlanPara(persona.nombre),
+            titulo = if (formularioDesdeRecomendacion) "Agregar recomendación" else "Nuevo hábito",
+            datosIniciales = datosIniciales,
             onGuardar = { habito ->
-                viewModel.agregarHabito(habito)
-                mostrandoFormulario = false
+                viewModel.agregarHabito(habito, desdeRecomendacion = formularioDesdeRecomendacion)
+                cerrarFormulario()
             },
-            onCancelar = { mostrandoFormulario = false },
+            onCancelar = { cerrarFormulario() },
             modifier = modifier
         )
         return
@@ -105,13 +149,20 @@ fun PlanScreen(
 
     PlanContenido(
         estado = estado,
-        onNuevoHabito = { mostrandoFormulario = true },
+        onNuevoHabito = {
+            datosFormulario = FormularioHabitoDatos()
+            formularioDesdeRecomendacion = false
+        },
         onSeleccionarPersona = viewModel::seleccionarPersona,
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
         onEliminarHabito = viewModel::eliminarHabito,
+        habitoEliminado = ultimoEliminado,
+        onDeshacerEliminacion = viewModel::deshacerEliminacion,
+        onOlvidarEliminado = viewModel::olvidarEliminado,
+        generacionDeslizar = restauraciones,
         onBuscarRecomendaciones = viewModel::buscar,
-        onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
+        onAgregarRecomendacion = { abrirFormularioDesde(it) },
         onAbrirRecomendacion = viewModel::abrirDetalle,
         onAlternarGuardada = viewModel::alternarRecomendacionGuardada,
         onAlternarLeida = viewModel::alternarRecomendacionLeida,
@@ -123,6 +174,27 @@ fun PlanScreen(
 /**
  * Contenido de la pantalla Plan, sin ViewModel: recibe el [estado] y avisa con callbacks.
  * Tiene dos pestañas: "Mis hábitos" y "Recomendaciones".
+ *
+ * @param habitoEliminado último hábito borrado (del ViewModel). Mientras no sea null se muestra
+ *   la Snackbar "Hábito eliminado" con "Deshacer".
+ * @param onDeshacerEliminacion se llama si se toca "Deshacer".
+ * @param onOlvidarEliminado se llama si la Snackbar se cierra sola: el borrado queda definitivo.
+ * @param generacionDeslizar contador de "Deshacer"; reinicia el deslizamiento de las tarjetas.
+ *
+ * **Encabezado que se achica al bajar** (para dejarle más espacio a la lista):
+ * - Cada pestaña tiene su propio [LazyListState], creado aquí (estado elevado) para que esta
+ *   función sepa si la lista de la pestaña activa está arriba. Así, además, cada pestaña
+ *   recuerda hasta dónde se bajó.
+ * - `compacto` se decide con histéresis (ver [debeAchicarse]) para que el encabezado no rebote:
+ *   se achica solo si la lista **sigue necesitando desplazarse con el encabezado chico** y
+ *   además se bajó más de 48 dp; una vez chico, vuelve a agrandarse solo cuando la lista está
+ *   exactamente arriba (índice 0 y desplazamiento 0). Un `snapshotFlow` mira el desplazamiento
+ *   y solo cambia `compacto` al cruzar esos límites, así la pantalla no se redibuja en cada píxel.
+ * - Abajo: el selector de persona se esconde y el encabezado pasa a una línea
+ *   ([EncabezadoPlanCompacto]); el nombre sigue visible, así se sabe de quién es el plan.
+ *   Para cambiar de persona basta con volver arriba.
+ * - La barra superior usa `enterAlwaysScrollBehavior`: se esconde al bajar y vuelve apenas
+ *   se sube un poco. El `Modifier.nestedScroll` del Scaffold le pasa el desplazamiento de la lista.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,17 +204,73 @@ fun PlanContenido(
     onSeleccionarPersona: (Long) -> Unit,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
-    onEliminarHabito: (Long) -> Unit,
+    onEliminarHabito: (Habito) -> Unit,
     onBuscarRecomendaciones: (String) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
     onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier,
     onAlternarGuardada: (String) -> Unit = {},
-    onAlternarLeida: (String) -> Unit = {}
+    onAlternarLeida: (String) -> Unit = {},
+    habitoEliminado: HabitoEliminado? = null,
+    onDeshacerEliminacion: () -> Unit = {},
+    onOlvidarEliminado: () -> Unit = {},
+    generacionDeslizar: Int = 0
 ) {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var mostrandoAyuda by rememberSaveable { mutableStateOf(false) }
+    val avisos = remember { SnackbarHostState() }
+    val listaHabitos = rememberLazyListState()
+    val listaRecomendaciones = rememberLazyListState()
+    val listaActiva = if (pestana == 0) listaHabitos else listaRecomendaciones
+    val comportamientoBarra = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+    // Encabezado compacto con histéresis (cada pestaña empieza grande).
+    var compacto by remember(listaActiva) { mutableStateOf(false) }
+    // Alto en px del selector + encabezado grande, medido mientras se ven completos.
+    var alturaEncabezadoGrande by remember { mutableIntStateOf(0) }
+    val densidad = LocalDensity.current
+    val alturaCompactaPx = with(densidad) { 56.dp.roundToPx() }
+    val margenPx = with(densidad) { 48.dp.roundToPx() }
+    LaunchedEffect(listaActiva) {
+        snapshotFlow { listaActiva.firstVisibleItemIndex to listaActiva.firstVisibleItemScrollOffset }
+            .collect { (indice, desplazamiento) ->
+                if (compacto) {
+                    // Solo se agranda exactamente arriba.
+                    if (indice == 0 && desplazamiento == 0) compacto = false
+                } else {
+                    // Lo que gana la lista al achicar: selector + encabezado grande − compacto,
+                    // más la barra de arriba, que también se esconde al bajar.
+                    val gananciaPx = (alturaEncabezadoGrande - alturaCompactaPx).coerceAtLeast(0) +
+                        (-comportamientoBarra.state.heightOffsetLimit).toInt()
+                    // Lo que sobra se mide siempre como si la barra estuviera visible: al bajar ya
+                    // está escondida y al subir reaparece primero; sin esto, la misma lista se
+                    // evaluaría distinto en cada dirección y el encabezado se achicaría al subir.
+                    val barraEscondidaPx = (-comportamientoBarra.state.heightOffset).toInt()
+                    compacto = debeAchicarse(
+                        indice = indice,
+                        desplazamiento = desplazamiento,
+                        recorridoTotal = listaActiva.recorridoTotal() + barraEscondidaPx,
+                        gananciaPx = gananciaPx,
+                        margenPx = margenPx
+                    )
+                }
+            }
+    }
+    val listaArriba = !compacto
+
+    // Cada borrado nuevo muestra la Snackbar. Si se borra otro hábito antes de que se cierre,
+    // la key cambia: se cancela la Snackbar anterior y se muestra la del nuevo.
+    // Duración larga: a una persona mayor puede costarle llegar al botón a tiempo.
+    LaunchedEffect(habitoEliminado) {
+        if (habitoEliminado == null) return@LaunchedEffect
+        val resultado = avisos.showSnackbar(
+            message = "Hábito eliminado",
+            actionLabel = "Deshacer",
+            duration = SnackbarDuration.Long
+        )
+        if (resultado == SnackbarResult.ActionPerformed) onDeshacerEliminacion() else onOlvidarEliminado()
+    }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
     val plan = estado.planSeleccionado
     val persona = estado.personaActual
@@ -152,9 +280,11 @@ fun PlanContenido(
     }
 
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(comportamientoBarra.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(avisos) },
         topBar = {
             TopAppBar(
+                scrollBehavior = comportamientoBarra,
                 title = {
                     Column {
                         Text("Plan de cuidados")
@@ -187,16 +317,41 @@ fun PlanContenido(
             Modifier.padding(innerPadding).padding(horizontal = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
+            // Se mide el alto del selector + encabezado grande (solo cuando se ven completos)
+            // para saber cuánto espacio gana la lista al achicarlos.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.onSizeChanged { if (listaArriba) alturaEncabezadoGrande = it.height }
+            ) {
+            // Al bajar, el selector se esconde (no cabe en el encabezado compacto con botones de 48 dp).
+            AnimatedVisibility(
+                visible = listaArriba,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
+            }
             persona?.let {
                 val hoy = LocalDate.now()
-                EncabezadoPlan(
-                    nombre = it.nombre,
-                    cuidadoPor = it.cuidadoPor,
-                    vigentes = plan?.habitosVigentes(hoy).orEmpty(),
-                    // Sin hábitos: se muestra el mensaje amable del resumen del plan.
-                    mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
-                )
+                val vigentes = plan?.habitosVigentes(hoy).orEmpty()
+                AnimatedContent(
+                    targetState = listaArriba,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "encabezado"
+                ) { arriba ->
+                    if (arriba) {
+                        EncabezadoPlan(
+                            nombre = it.nombre,
+                            cuidadoPor = it.cuidadoPor,
+                            vigentes = vigentes,
+                            // Sin hábitos: se muestra el mensaje amable del resumen del plan.
+                            mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
+                        )
+                    } else {
+                        EncabezadoPlanCompacto(nombre = it.nombre, activos = vigentes.size)
+                    }
+                }
+            }
             }
 
             PrimaryTabRow(selectedTabIndex = pestana) {
@@ -210,7 +365,14 @@ fun PlanContenido(
             }
 
             if (pestana == 0) {
-                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
+                PestanaHabitos(
+                    estado = estado,
+                    onCambiarMostrarInactivos = onCambiarMostrarInactivos,
+                    onAlternarActivo = onAlternarActivo,
+                    onEliminarHabito = onEliminarHabito,
+                    generacionDeslizar = generacionDeslizar,
+                    estadoLista = listaHabitos
+                )
             } else {
                 PestanaRecomendaciones(
                     estado = estado,
@@ -219,7 +381,8 @@ fun PlanContenido(
                     onAbrir = onAbrirRecomendacion,
                     onAlternarGuardada = onAlternarGuardada,
                     onAlternarLeida = onAlternarLeida,
-                    onReintentar = onReintentar
+                    onReintentar = onReintentar,
+                    estadoLista = listaRecomendaciones
                 )
             }
         }
@@ -228,31 +391,24 @@ fun PlanContenido(
 
 /**
  * Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado.
- * `idAEliminar` guarda qué hábito espera confirmación; si es null, el diálogo no se muestra.
+ * Cada tarjeta se puede borrar deslizándola ([HabitoDeslizable]); no hay diálogo de
+ * confirmación porque la Snackbar "Deshacer" permite recuperar el hábito.
+ *
+ * @param generacionDeslizar contador de "Deshacer" del ViewModel (ver [HabitoDeslizable]).
+ * @param estadoLista estado de la lista, creado en [PlanContenido] para achicar el encabezado.
  */
 @Composable
 fun PestanaHabitos(
     estado: PlanUiState,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
-    onEliminarHabito: (Long) -> Unit
+    onEliminarHabito: (Habito) -> Unit,
+    generacionDeslizar: Int = 0,
+    estadoLista: LazyListState = rememberLazyListState()
 ) {
     var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
-    var idAEliminar by rememberSaveable { mutableStateOf<Long?>(null) }
     val habitos = estado.habitosVisibles(LocalDate.now())
         .filter { filtro == null || it.tipo() == filtro }
-
-    val aEliminar = estado.planSeleccionado?.habitos?.firstOrNull { it.id == idAEliminar }
-    if (aEliminar != null) {
-        ConfirmarEliminacionDialog(
-            titulo = aEliminar.titulo,
-            onConfirmar = {
-                onEliminarHabito(aEliminar.id)
-                idAEliminar = null
-            },
-            onCancelar = { idAEliminar = null }
-        )
-    }
 
     FiltroTipo(
         seleccionado = filtro,
@@ -264,7 +420,10 @@ fun PestanaHabitos(
     when {
         estado.personas.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
         else -> LazyColumn(
-            contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
+            state = estadoLista,
+            // Espacio para el botón flotante (~56 dp) y la Snackbar (~64 dp) que se apila encima:
+            // así el último hábito se puede subir hasta verse completo.
+            contentPadding = PaddingValues(bottom = 160.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (estado.hitos.isNotEmpty()) {
@@ -281,10 +440,11 @@ fun PestanaHabitos(
                     EstadoVacio("No hay hábitos para mostrar")
                 }
                 else -> items(habitos, key = { it.id }) { habito ->
-                    HabitoCard(
-                        habito,
+                    HabitoDeslizable(
+                        habito = habito,
+                        generacion = generacionDeslizar,
                         onAlternarActivo = { onAlternarActivo(habito) },
-                        onEliminar = { idAEliminar = habito.id }
+                        onEliminar = { onEliminarHabito(habito) }
                     )
                 }
             }
@@ -296,6 +456,8 @@ fun PestanaHabitos(
  * Pestaña "Recomendaciones": buscador local, filtros (Todas / Guardadas / Sin leer),
  * recomendación destacada del día y lista guardada en Room.
  * Si hay caché y la descarga falla, se muestran ambas cosas: el error arriba y la lista abajo.
+ *
+ * @param estadoLista estado de la lista, creado en [PlanContenido] para achicar el encabezado.
  */
 @Composable
 fun PestanaRecomendaciones(
@@ -305,7 +467,8 @@ fun PestanaRecomendaciones(
     onAbrir: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     onAlternarGuardada: (String) -> Unit = {},
-    onAlternarLeida: (String) -> Unit = {}
+    onAlternarLeida: (String) -> Unit = {},
+    estadoLista: LazyListState = rememberLazyListState()
 ) {
     var filtro by rememberSaveable { mutableStateOf(FiltroRecomendacion.TODAS) }
     val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
@@ -370,6 +533,7 @@ fun PestanaRecomendaciones(
         recomendaciones.isEmpty() && filtro == FiltroRecomendacion.SIN_LEER ->
             EstadoVacio("Ya marcaste todas estas recomendaciones como leídas.")
         else -> LazyColumn(
+            state = estadoLista,
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
