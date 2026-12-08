@@ -89,13 +89,14 @@ class HabitosRepositoryImpl(
     }
 
     /**
-     * Guarda la fila del hábito y, si es una rutina, sus pasos (en ese orden, por la clave foránea).
+     * Guarda la fila del hábito y, si es una rutina, sus pasos dentro de una misma transacción
+     * de Room ([HabitoDao.insertarHabitoConPasos]).
      * `aEntidad` devuelve null para los medicamentos: en ese caso no se guarda nada.
      */
     override suspend fun agregarHabito(planId: Long, habito: Habito) {
         val entidad = habito.aEntidad(planId) ?: return
-        habitoDao.insertarHabitos(listOf(entidad))
-        if (habito is HabitoRutina) habitoDao.insertarPasos(habito.pasosAEntidades())
+        val pasos = if (habito is HabitoRutina) habito.pasosAEntidades() else emptyList()
+        habitoDao.insertarHabitoConPasos(entidad, pasos)
     }
 
     /** Borra solo la fila del hábito: los pasos se van por el CASCADE de la clave foránea. */
