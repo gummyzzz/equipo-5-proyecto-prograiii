@@ -39,15 +39,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -183,8 +185,11 @@ fun PlanScreen(
  * - Cada pestaña tiene su propio [LazyListState], creado aquí (estado elevado) para que esta
  *   función sepa si la lista de la pestaña activa está arriba. Así, además, cada pestaña
  *   recuerda hasta dónde se bajó.
- * - `listaArriba` usa `derivedStateOf`: el desplazamiento cambia en cada píxel, pero la
- *   pantalla solo se vuelve a dibujar cuando el resultado pasa de "arriba" a "abajo" o al revés.
+ * - `compacto` se decide con histéresis (ver [debeAchicarse]) para que el encabezado no rebote:
+ *   se achica solo si la lista **sigue necesitando desplazarse con el encabezado chico** y
+ *   además se bajó más de 48 dp; una vez chico, vuelve a agrandarse solo cuando la lista está
+ *   exactamente arriba (índice 0 y desplazamiento 0). Un `snapshotFlow` mira el desplazamiento
+ *   y solo cambia `compacto` al cruzar esos límites, así la pantalla no se redibuja en cada píxel.
  * - Abajo: el selector de persona se esconde y el encabezado pasa a una línea
  *   ([EncabezadoPlanCompacto]); el nombre sigue visible, así se sabe de quién es el plan.
  *   Para cambiar de persona basta con volver arriba.
@@ -218,12 +223,41 @@ fun PlanContenido(
     val listaHabitos = rememberLazyListState()
     val listaRecomendaciones = rememberLazyListState()
     val listaActiva = if (pestana == 0) listaHabitos else listaRecomendaciones
-    val listaArriba by remember(listaActiva) {
-        derivedStateOf {
-            listaActiva.firstVisibleItemIndex == 0 && listaActiva.firstVisibleItemScrollOffset == 0
-        }
-    }
     val comportamientoBarra = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+    // Encabezado compacto con histéresis (cada pestaña empieza grande).
+    var compacto by remember(listaActiva) { mutableStateOf(false) }
+    // Alto en px del selector + encabezado grande, medido mientras se ven completos.
+    var alturaEncabezadoGrande by remember { mutableIntStateOf(0) }
+    val densidad = LocalDensity.current
+    val alturaCompactaPx = with(densidad) { 56.dp.roundToPx() }
+    val margenPx = with(densidad) { 48.dp.roundToPx() }
+    LaunchedEffect(listaActiva) {
+        snapshotFlow { listaActiva.firstVisibleItemIndex to listaActiva.firstVisibleItemScrollOffset }
+            .collect { (indice, desplazamiento) ->
+                if (compacto) {
+                    // Solo se agranda exactamente arriba.
+                    if (indice == 0 && desplazamiento == 0) compacto = false
+                } else {
+                    // Lo que gana la lista al achicar: selector + encabezado grande − compacto,
+                    // más la barra de arriba, que también se esconde al bajar.
+                    val gananciaPx = (alturaEncabezadoGrande - alturaCompactaPx).coerceAtLeast(0) +
+                        (-comportamientoBarra.state.heightOffsetLimit).toInt()
+                    // Lo que sobra se mide siempre como si la barra estuviera visible: al bajar ya
+                    // está escondida y al subir reaparece primero; sin esto, la misma lista se
+                    // evaluaría distinto en cada dirección y el encabezado se achicaría al subir.
+                    val barraEscondidaPx = (-comportamientoBarra.state.heightOffset).toInt()
+                    compacto = debeAchicarse(
+                        indice = indice,
+                        desplazamiento = desplazamiento,
+                        recorridoTotal = listaActiva.recorridoTotal() + barraEscondidaPx,
+                        gananciaPx = gananciaPx,
+                        margenPx = margenPx
+                    )
+                }
+            }
+    }
+    val listaArriba = !compacto
 
     // Cada borrado nuevo muestra la Snackbar. Si se borra otro hábito antes de que se cierre,
     // la key cambia: se cancela la Snackbar anterior y se muestra la del nuevo.
@@ -283,6 +317,12 @@ fun PlanContenido(
             Modifier.padding(innerPadding).padding(horizontal = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Se mide el alto del selector + encabezado grande (solo cuando se ven completos)
+            // para saber cuánto espacio gana la lista al achicarlos.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.onSizeChanged { if (listaArriba) alturaEncabezadoGrande = it.height }
+            ) {
             // Al bajar, el selector se esconde (no cabe en el encabezado compacto con botones de 48 dp).
             AnimatedVisibility(
                 visible = listaArriba,
@@ -311,6 +351,7 @@ fun PlanContenido(
                         EncabezadoPlanCompacto(nombre = it.nombre, activos = vigentes.size)
                     }
                 }
+            }
             }
 
             PrimaryTabRow(selectedTabIndex = pestana) {
