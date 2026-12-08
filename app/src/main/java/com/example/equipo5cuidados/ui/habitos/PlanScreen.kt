@@ -1,6 +1,13 @@
 package com.example.equipo5cuidados.ui.habitos
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -27,8 +36,10 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -166,6 +178,18 @@ fun PlanScreen(
  * @param onDeshacerEliminacion se llama si se toca "Deshacer".
  * @param onOlvidarEliminado se llama si la Snackbar se cierra sola: el borrado queda definitivo.
  * @param generacionDeslizar contador de "Deshacer"; reinicia el deslizamiento de las tarjetas.
+ *
+ * **Encabezado que se achica al bajar** (para dejarle más espacio a la lista):
+ * - Cada pestaña tiene su propio [LazyListState], creado aquí (estado elevado) para que esta
+ *   función sepa si la lista de la pestaña activa está arriba. Así, además, cada pestaña
+ *   recuerda hasta dónde se bajó.
+ * - `listaArriba` usa `derivedStateOf`: el desplazamiento cambia en cada píxel, pero la
+ *   pantalla solo se vuelve a dibujar cuando el resultado pasa de "arriba" a "abajo" o al revés.
+ * - Abajo: el selector de persona se esconde y el encabezado pasa a una línea
+ *   ([EncabezadoPlanCompacto]); el nombre sigue visible, así se sabe de quién es el plan.
+ *   Para cambiar de persona basta con volver arriba.
+ * - La barra superior usa `enterAlwaysScrollBehavior`: se esconde al bajar y vuelve apenas
+ *   se sube un poco. El `Modifier.nestedScroll` del Scaffold le pasa el desplazamiento de la lista.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -191,6 +215,15 @@ fun PlanContenido(
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var mostrandoAyuda by rememberSaveable { mutableStateOf(false) }
     val avisos = remember { SnackbarHostState() }
+    val listaHabitos = rememberLazyListState()
+    val listaRecomendaciones = rememberLazyListState()
+    val listaActiva = if (pestana == 0) listaHabitos else listaRecomendaciones
+    val listaArriba by remember(listaActiva) {
+        derivedStateOf {
+            listaActiva.firstVisibleItemIndex == 0 && listaActiva.firstVisibleItemScrollOffset == 0
+        }
+    }
+    val comportamientoBarra = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     // Cada borrado nuevo muestra la Snackbar. Si se borra otro hábito antes de que se cierre,
     // la key cambia: se cancela la Snackbar anterior y se muestra la del nuevo.
@@ -213,10 +246,11 @@ fun PlanContenido(
     }
 
     Scaffold(
-        modifier = modifier,
+        modifier = modifier.nestedScroll(comportamientoBarra.nestedScrollConnection),
         snackbarHost = { SnackbarHost(avisos) },
         topBar = {
             TopAppBar(
+                scrollBehavior = comportamientoBarra,
                 title = {
                     Column {
                         Text("Plan de cuidados")
@@ -249,16 +283,34 @@ fun PlanContenido(
             Modifier.padding(innerPadding).padding(horizontal = 16.dp).fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
+            // Al bajar, el selector se esconde (no cabe en el encabezado compacto con botones de 48 dp).
+            AnimatedVisibility(
+                visible = listaArriba,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                SelectorPersona(estado.personas, estado.personaSeleccionada, onSeleccionarPersona)
+            }
             persona?.let {
                 val hoy = LocalDate.now()
-                EncabezadoPlan(
-                    nombre = it.nombre,
-                    cuidadoPor = it.cuidadoPor,
-                    vigentes = plan?.habitosVigentes(hoy).orEmpty(),
-                    // Sin hábitos: se muestra el mensaje amable del resumen del plan.
-                    mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
-                )
+                val vigentes = plan?.habitosVigentes(hoy).orEmpty()
+                AnimatedContent(
+                    targetState = listaArriba,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "encabezado"
+                ) { arriba ->
+                    if (arriba) {
+                        EncabezadoPlan(
+                            nombre = it.nombre,
+                            cuidadoPor = it.cuidadoPor,
+                            vigentes = vigentes,
+                            // Sin hábitos: se muestra el mensaje amable del resumen del plan.
+                            mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
+                        )
+                    } else {
+                        EncabezadoPlanCompacto(nombre = it.nombre, activos = vigentes.size)
+                    }
+                }
             }
 
             PrimaryTabRow(selectedTabIndex = pestana) {
@@ -277,7 +329,8 @@ fun PlanContenido(
                     onCambiarMostrarInactivos = onCambiarMostrarInactivos,
                     onAlternarActivo = onAlternarActivo,
                     onEliminarHabito = onEliminarHabito,
-                    generacionDeslizar = generacionDeslizar
+                    generacionDeslizar = generacionDeslizar,
+                    estadoLista = listaHabitos
                 )
             } else {
                 PestanaRecomendaciones(
@@ -287,7 +340,8 @@ fun PlanContenido(
                     onAbrir = onAbrirRecomendacion,
                     onAlternarGuardada = onAlternarGuardada,
                     onAlternarLeida = onAlternarLeida,
-                    onReintentar = onReintentar
+                    onReintentar = onReintentar,
+                    estadoLista = listaRecomendaciones
                 )
             }
         }
@@ -300,6 +354,7 @@ fun PlanContenido(
  * confirmación porque la Snackbar "Deshacer" permite recuperar el hábito.
  *
  * @param generacionDeslizar contador de "Deshacer" del ViewModel (ver [HabitoDeslizable]).
+ * @param estadoLista estado de la lista, creado en [PlanContenido] para achicar el encabezado.
  */
 @Composable
 fun PestanaHabitos(
@@ -307,7 +362,8 @@ fun PestanaHabitos(
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
     onEliminarHabito: (Habito) -> Unit,
-    generacionDeslizar: Int = 0
+    generacionDeslizar: Int = 0,
+    estadoLista: LazyListState = rememberLazyListState()
 ) {
     var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
     val habitos = estado.habitosVisibles(LocalDate.now())
@@ -323,6 +379,7 @@ fun PestanaHabitos(
     when {
         estado.personas.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
         else -> LazyColumn(
+            state = estadoLista,
             // Espacio para el botón flotante (~56 dp) y la Snackbar (~64 dp) que se apila encima:
             // así el último hábito se puede subir hasta verse completo.
             contentPadding = PaddingValues(bottom = 160.dp),
@@ -358,6 +415,8 @@ fun PestanaHabitos(
  * Pestaña "Recomendaciones": buscador local, filtros (Todas / Guardadas / Sin leer),
  * recomendación destacada del día y lista guardada en Room.
  * Si hay caché y la descarga falla, se muestran ambas cosas: el error arriba y la lista abajo.
+ *
+ * @param estadoLista estado de la lista, creado en [PlanContenido] para achicar el encabezado.
  */
 @Composable
 fun PestanaRecomendaciones(
@@ -367,7 +426,8 @@ fun PestanaRecomendaciones(
     onAbrir: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     onAlternarGuardada: (String) -> Unit = {},
-    onAlternarLeida: (String) -> Unit = {}
+    onAlternarLeida: (String) -> Unit = {},
+    estadoLista: LazyListState = rememberLazyListState()
 ) {
     var filtro by rememberSaveable { mutableStateOf(FiltroRecomendacion.TODAS) }
     val titulosEnPlan = estado.planSeleccionado?.habitos.orEmpty().map { it.titulo }.toSet()
@@ -432,6 +492,7 @@ fun PestanaRecomendaciones(
         recomendaciones.isEmpty() && filtro == FiltroRecomendacion.SIN_LEER ->
             EstadoVacio("Ya marcaste todas estas recomendaciones como leídas.")
         else -> LazyColumn(
+            state = estadoLista,
             contentPadding = PaddingValues(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

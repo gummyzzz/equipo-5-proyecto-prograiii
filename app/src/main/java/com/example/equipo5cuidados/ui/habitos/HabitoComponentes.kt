@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.equipo5cuidados.R
@@ -179,6 +181,44 @@ fun EncabezadoPlan(
                 }
             }
         }
+    }
+}
+
+/**
+ * Versión compacta de [EncabezadoPlan] (una línea de 56 dp) que se muestra al bajar en la lista.
+ *
+ * Mantiene el mismo degradado y texto blanco para que se reconozca como "el mismo" encabezado,
+ * pero solo dice lo esencial: de quién es el plan y cuántos hábitos tiene activos hoy.
+ * Así la lista gana casi todo el alto del encabezado completo.
+ */
+@Composable
+fun EncabezadoPlanCompacto(nombre: String, activos: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(degradadoEncabezado()))
+            .padding(horizontal = 20.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = nombre,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = if (activos == 1) "1 activo" else "$activos activos",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
     }
 }
 
@@ -885,6 +925,18 @@ private fun EstadoErrorPreview() {
     Equipo5cuidadosTheme {
         EstadoError("Sin conexión. Revisa tu internet e inténtalo de nuevo.", onReintentar = {})
     }
+}
+
+/** Encabezado compacto que aparece al bajar en la lista. */
+@Preview(showBackground = true)
+@Preview(
+    name = "Modo oscuro",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun EncabezadoPlanCompactoPreview() {
+    Equipo5cuidadosTheme { EncabezadoPlanCompacto(nombre = "Rosa Mamani", activos = 3) }
 }
 
 /** Fondo que aparece al deslizar una tarjeta para borrarla. */

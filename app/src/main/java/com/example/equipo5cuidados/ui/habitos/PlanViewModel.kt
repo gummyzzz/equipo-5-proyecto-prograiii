@@ -202,8 +202,22 @@ class PlanViewModel(
         val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
             habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
+            if (personaId != null) registrarAvance(personaId, AccionPlan.CAMBIAR_ACTIVO)
         }
+    }
+
+    /**
+     * Anota en DataStore el avance de los hitos por una [accion] sobre el plan de [personaId].
+     * Si la acción cuenta para "Espíritu Ayni" lo decide [organizaElPlan] (función pura y probada),
+     * así la regla está en un solo lugar.
+     */
+    private suspend fun registrarAvance(personaId: Long, accion: AccionPlan) {
+        when (accion) {
+            AccionPlan.CREAR_HABITO -> preferencias.registrarHabitoCreado(personaId)
+            AccionPlan.AGREGAR_RECOMENDACION -> preferencias.registrarRecomendacionAgregada(personaId)
+            AccionPlan.CAMBIAR_ACTIVO, AccionPlan.ELIMINAR_HABITO -> {}
+        }
+        if (organizaElPlan(accion)) preferencias.registrarPersonaOrganizada(personaId)
     }
 
     /**
@@ -221,11 +235,10 @@ class PlanViewModel(
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarHabito(planId, habito)
-            if (desdeRecomendacion) {
-                preferencias.registrarRecomendacionAgregada(persona.id)
-            } else {
-                preferencias.registrarHabitoCreado(persona.id)
-            }
+            registrarAvance(
+                persona.id,
+                if (desdeRecomendacion) AccionPlan.AGREGAR_RECOMENDACION else AccionPlan.CREAR_HABITO
+            )
         }
     }
 
@@ -262,15 +275,16 @@ class PlanViewModel(
      * y el id de su plan, que es lo que hace falta para volver a guardarlo igual.
      *
      * Solo se recuerda el último: si se borra otro, el anterior ya no se puede recuperar.
+     *
+     * Borrar no avanza ningún hito: `organizaElPlan(ELIMINAR_HABITO)` es false (si contara,
+     * deslizar + "Deshacer" ganaría "Espíritu Ayni" sin organizar nada).
      */
     fun eliminarHabito(habito: Habito) {
-        val estado = uiState.value
-        val planId = estado.planes.firstOrNull { plan -> plan.habitos.any { it.id == habito.id } }?.id ?: return
-        val personaId = estado.personaSeleccionada
+        val planId = uiState.value.planes
+            .firstOrNull { plan -> plan.habitos.any { it.id == habito.id } }?.id ?: return
         _ultimoEliminado.value = HabitoEliminado(habito, planId)
         trabajoEliminar = viewModelScope.launch {
             habitosRepositorio.eliminarHabito(habito.id)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
         }
     }
 
