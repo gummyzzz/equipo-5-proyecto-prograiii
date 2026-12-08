@@ -553,6 +553,11 @@ fun TarjetaHitosCuidador(hitos: List<HitoCuidador>, modifier: Modifier = Modifie
 /**
  * Tarjeta destacada arriba de la pestaña Recomendaciones con el tema elegido para hoy
  * desde la caché local (sin internet).
+ *
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón dice
+ *   "Ya está en el plan" y se desactiva. **Se compara por título**: si el cuidador cambia el
+ *   título en el formulario antes de guardar, la recomendación vuelve a aparecer como disponible.
+ * @param onAgregar abre el formulario ya lleno con la recomendación (no guarda directo).
  */
 @Composable
 fun RecomendacionDelDiaCard(
@@ -665,7 +670,10 @@ fun IconoRecomendacion(
  * Tarjeta de una recomendación de MyHealthfinder con sus acciones para leer,
  * guardar para después, marcar como leída y agregar al plan.
  *
- * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón dice
+ *   "Ya está en el plan" y se desactiva. **Se compara por título**: si el cuidador cambia el
+ *   título en el formulario antes de guardar, la recomendación vuelve a aparecer como disponible.
+ * @param onAgregar abre el formulario ya lleno con la recomendación (no guarda directo).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

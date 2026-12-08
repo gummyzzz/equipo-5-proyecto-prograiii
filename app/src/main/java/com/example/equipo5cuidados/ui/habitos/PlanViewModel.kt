@@ -184,28 +184,25 @@ class PlanViewModel(
     }
 
     /**
-     * Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada.
-     * Si la persona todavía no tiene plan, primero se crea.
-     */
-    fun agregarDesdeRecomendacion(recomendacion: Recomendacion) {
-        val persona = uiState.value.personaActual ?: return
-        viewModelScope.launch {
-            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
-            habitosRepositorio.agregarDesdeRecomendacion(planId, recomendacion)
-            preferencias.registrarRecomendacionAgregada(persona.id)
-        }
-    }
-
-    /**
      * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
      * Si la persona todavía no tiene plan, primero se crea.
+     *
+     * Las recomendaciones ya no se guardan directo: abren el mismo formulario ya lleno
+     * ([datosDesdeRecomendacion]). Por eso este es el único punto de guardado, y [desdeRecomendacion]
+     * solo decide qué hito avanza:
+     * - `true`: "Cuidador informado" (agregó una recomendación al plan);
+     * - `false`: "Primer paso" (creó un hábito desde cero).
      */
-    fun agregarHabito(habito: Habito) {
+    fun agregarHabito(habito: Habito, desdeRecomendacion: Boolean = false) {
         val persona = uiState.value.personaActual ?: return
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarHabito(planId, habito)
-            preferencias.registrarHabitoCreado(persona.id)
+            if (desdeRecomendacion) {
+                preferencias.registrarRecomendacionAgregada(persona.id)
+            } else {
+                preferencias.registrarHabitoCreado(persona.id)
+            }
         }
     }
 

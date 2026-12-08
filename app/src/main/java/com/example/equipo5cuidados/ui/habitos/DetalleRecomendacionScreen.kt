@@ -29,8 +29,12 @@ import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
  * Detalle de una recomendación (área 2): título y secciones en texto simple.
  * Se pide en línea a MyHealthfinder; muestra carga, error con Reintentar o el contenido.
  * El botón "Agregar a mi plan" está siempre abajo, aunque el detalle no haya cargado.
+ * Al tocarlo se cierra el detalle y se abre el formulario ya lleno con la recomendación.
  *
- * @param yaAgregada true si el plan ya tiene un hábito con este título.
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón dice
+ *   "Ya está en el plan" y se desactiva. **Se compara por título** (no hay otro vínculo
+ *   guardado entre el hábito y la recomendación): si el cuidador cambia el título en el
+ *   formulario antes de guardar, la recomendación vuelve a aparecer como disponible.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -55,7 +55,9 @@ private enum class FiltroRecomendacion { TODAS, GUARDADAS, SIN_LEER }
  * Separarlas permite tener una vista previa sin ViewModel ni base de datos.
  *
  * Navegación interna con estado (sin librería de navegación):
- * - `mostrandoFormulario`: lista ↔ formulario "Nuevo hábito";
+ * - `datosFormulario`: si no es null, se muestra el formulario con esos datos iniciales
+ *   (vacío para "Nuevo hábito", o lleno con [datosDesdeRecomendacion] para "Agregar recomendación");
+ * - `formularioDesdeRecomendacion`: recuerda de dónde vino, para que el ViewModel avance el hito correcto;
  * - `detalle` (del ViewModel): lista ↔ detalle de una recomendación.
  * El botón Atrás del teléfono cierra el formulario o el detalle.
  */
@@ -67,9 +69,22 @@ fun PlanScreen(
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
     val detalle by viewModel.detalle.collectAsStateWithLifecycle()
-    var mostrandoFormulario by rememberSaveable { mutableStateOf(false) }
+    // FormularioHabitoDatos es Serializable: rememberSaveable lo conserva si se gira el teléfono.
+    var datosFormulario by rememberSaveable { mutableStateOf<FormularioHabitoDatos?>(null) }
+    var formularioDesdeRecomendacion by rememberSaveable { mutableStateOf(false) }
     val plan = estado.planSeleccionado
     val persona = estado.personaActual
+
+    /** Abre el formulario lleno con la [recomendacion] (en vez de guardarla directo). */
+    fun abrirFormularioDesde(recomendacion: Recomendacion) {
+        datosFormulario = datosDesdeRecomendacion(recomendacion)
+        formularioDesdeRecomendacion = true
+    }
+
+    fun cerrarFormulario() {
+        datosFormulario = null
+        formularioDesdeRecomendacion = false
+    }
 
     val detalleAbierto = detalle
     if (detalleAbierto != null) {
@@ -78,7 +93,11 @@ fun PlanScreen(
         DetalleRecomendacionScreen(
             estado = detalleAbierto,
             yaAgregada = plan?.habitos.orEmpty().any { it.titulo == recomendacion.titulo },
-            onAgregar = { viewModel.agregarDesdeRecomendacion(recomendacion) },
+            // Se cierra el detalle y se abre el formulario ya lleno con la recomendación.
+            onAgregar = {
+                viewModel.cerrarDetalle()
+                abrirFormularioDesde(recomendacion)
+            },
             onReintentar = viewModel::reintentarDetalle,
             onVolver = viewModel::cerrarDetalle,
             guardada = recomendacion.id in estado.recomendacionesGuardadas,
@@ -89,15 +108,18 @@ fun PlanScreen(
     }
 
     // El formulario se abre aunque la persona no tenga plan: se crea al guardar.
-    if (mostrandoFormulario && persona != null) {
-        BackHandler { mostrandoFormulario = false }
+    val datosIniciales = datosFormulario
+    if (datosIniciales != null && persona != null) {
+        BackHandler { cerrarFormulario() }
         FormularioHabitoScreen(
             nombrePlan = plan?.nombre ?: nombrePlanPara(persona.nombre),
+            titulo = if (formularioDesdeRecomendacion) "Agregar recomendación" else "Nuevo hábito",
+            datosIniciales = datosIniciales,
             onGuardar = { habito ->
-                viewModel.agregarHabito(habito)
-                mostrandoFormulario = false
+                viewModel.agregarHabito(habito, desdeRecomendacion = formularioDesdeRecomendacion)
+                cerrarFormulario()
             },
-            onCancelar = { mostrandoFormulario = false },
+            onCancelar = { cerrarFormulario() },
             modifier = modifier
         )
         return
@@ -105,13 +127,16 @@ fun PlanScreen(
 
     PlanContenido(
         estado = estado,
-        onNuevoHabito = { mostrandoFormulario = true },
+        onNuevoHabito = {
+            datosFormulario = FormularioHabitoDatos()
+            formularioDesdeRecomendacion = false
+        },
         onSeleccionarPersona = viewModel::seleccionarPersona,
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
         onEliminarHabito = viewModel::eliminarHabito,
         onBuscarRecomendaciones = viewModel::buscar,
-        onAgregarRecomendacion = viewModel::agregarDesdeRecomendacion,
+        onAgregarRecomendacion = { abrirFormularioDesde(it) },
         onAbrirRecomendacion = viewModel::abrirDetalle,
         onAlternarGuardada = viewModel::alternarRecomendacionGuardada,
         onAlternarLeida = viewModel::alternarRecomendacionLeida,

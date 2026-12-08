@@ -8,6 +8,7 @@ import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.PasoRutina
 import com.example.equipo5cuidados.model.Programacion
+import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
 import com.example.equipo5cuidados.model.ValorRegistrado
 import java.io.Serializable
@@ -109,6 +110,25 @@ val PLANTILLAS_HABITO: List<PlantillaHabito> = listOf(
         )
     )
 )
+
+/**
+ * Datos con los que se abre el formulario al tocar "Agregar a mi plan" en una [recomendacion].
+ *
+ * Antes la recomendación se guardaba directo como rutina diaria a las 09:00; ahora el formulario
+ * se abre ya lleno para que el cuidador revise y cambie lo que quiera (hora, pasos, e incluso el
+ * tipo) antes de guardar. Así la recomendación se adapta a la persona y no queda un hábito genérico.
+ *
+ * Es una función pura (sin Android) para poder probarla con JUnit.
+ */
+fun datosDesdeRecomendacion(recomendacion: Recomendacion): FormularioHabitoDatos =
+    FormularioHabitoDatos(
+        tipo = TipoHabito.RUTINA,
+        titulo = recomendacion.titulo,
+        descripcion = "Recomendación de salud (MyHealthfinder)",
+        frecuencia = Frecuencia.DIARIA,
+        horas = "09:00",
+        categoria = "Recomendación"
+    )
 
 /**
  * Resultado de revisar el formulario.
