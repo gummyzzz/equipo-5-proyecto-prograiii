@@ -23,6 +23,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +43,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -250,9 +258,15 @@ fun FiltroTipo(
  * confundirlo con una acción), una línea divisoria y debajo el horario, resumen e interruptor.
  * Al tocarla se despliegan los detalles.
  *
+ * Hay tres formas de borrar, y las tres hacen lo mismo (borran al instante y la pantalla
+ * ofrece "Deshacer" en una Snackbar):
+ * - deslizar la tarjeta hacia la izquierda ([HabitoDeslizable]);
+ * - el botón "Eliminar hábito" del detalle desplegado, para quien no puede o no sabe deslizar;
+ * - la acción de accesibilidad "Eliminar" de TalkBack (`customActions`), que se ofrece sin
+ *   tener que abrir la tarjeta ni hacer gestos.
+ *
  * @param onAlternarActivo se llama al tocar el interruptor "Activo".
- * @param onEliminar se llama al tocar "Eliminar hábito" (está en el detalle desplegado,
- *   para evitar toques sin querer; la pantalla pide confirmación antes de borrar).
+ * @param onEliminar borra el hábito (sin diálogo: "Deshacer" reemplaza a la confirmación).
  */
 @Composable
 fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: () -> Unit = {}) {
@@ -265,6 +279,14 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expandida = !expandida }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Eliminar") {
+                        onEliminar()
+                        true
+                    }
+                )
+            }
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -358,6 +380,87 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
     }
 }
 
+/**
+ * [HabitoCard] que se puede borrar deslizándola de derecha a izquierda (solo en ese sentido,
+ * para que un roce hacia la derecha no borre nada). Al deslizar aparece un fondo rojo con una
+ * papelera y la palabra "Eliminar" (no depende solo del color).
+ *
+ * **Por qué el estado se crea con `remember` y no con `rememberSwipeToDismissBoxState`:**
+ * esa función guarda el estado con `rememberSaveable`, y la LazyColumn conserva lo guardado
+ * por key. Si después de "Deshacer" el hábito vuelve con el mismo id, el estado se restauraría
+ * como "deslizado": la tarjeta quedaría corrida o invisible y, como SwipeToDismissBox solo
+ * acepta gestos cuando está en Settled, tampoco se podría volver a deslizar. Con `remember`
+ * el estado nace siempre en Settled, y además [generacion] (cuántas veces se deshizo un borrado)
+ * es key del `remember`: si la tarjeta nunca llegó a salir de la lista (Deshacer muy rápido),
+ * el estado igual se crea de nuevo en Settled.
+ *
+ * @param generacion contador de "Deshacer" del ViewModel.
+ * @param onEliminar borra el hábito; la pantalla muestra la Snackbar "Deshacer".
+ */
+@Composable
+fun HabitoDeslizable(
+    habito: Habito,
+    generacion: Int,
+    onAlternarActivo: () -> Unit,
+    onEliminar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val umbral = SwipeToDismissBoxDefaults.positionalThreshold
+    val estado = remember(habito.id, generacion) {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, umbral)
+    }
+    // SwipeToDismissBox llama a onDismiss desde un LaunchedEffect que usa la función como key:
+    // si la función cambiara en cada recomposición, el borrado se repetiría. Por eso se usa una
+    // función estable que siempre llama a la versión más nueva de onEliminar.
+    val onEliminarActual by rememberUpdatedState(onEliminar)
+    val alDeslizar = remember {
+        { valor: SwipeToDismissBoxValue ->
+            if (valor == SwipeToDismissBoxValue.EndToStart) onEliminarActual()
+        }
+    }
+
+    SwipeToDismissBox(
+        state = estado,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        onDismiss = alDeslizar,
+        backgroundContent = { FondoEliminar(visible = estado.dismissDirection == SwipeToDismissBoxValue.EndToStart) }
+    ) {
+        HabitoCard(habito, onAlternarActivo = onAlternarActivo, onEliminar = onEliminar)
+    }
+}
+
+/**
+ * Fondo rojo que se ve detrás de la tarjeta mientras se desliza: papelera y texto "Eliminar".
+ * Solo se pinta si [visible], para que no asome por las esquinas redondeadas en reposo.
+ */
+@Composable
+private fun FondoEliminar(visible: Boolean) {
+    if (!visible) return
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(FormaTarjeta)
+            .background(MaterialTheme.colorScheme.error)
+            .padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Eliminar",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onError
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_papelera),
+            contentDescription = "Eliminar",
+            tint = MaterialTheme.colorScheme.onError
+        )
+    }
+}
+
 /** Formatea un número quitando `.0` cuando es entero (ej. 60.0 -> "60", 37.5 -> "37.5"). */
 private fun formatearNumero(valor: Double): String =
     if (valor % 1.0 == 0.0) valor.toLong().toString() else valor.toString()
@@ -384,30 +487,6 @@ fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
         // onCheckedChange = null: el clic lo maneja la fila completa.
         Switch(checked = activo, onCheckedChange = null)
     }
-}
-
-/**
- * Diálogo que pide confirmar antes de borrar el hábito [titulo].
- * Explica que también se borran los pasos y que no se puede deshacer.
- */
-@Composable
-fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancelar: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text("¿Eliminar este hábito?") },
-        text = {
-            Text("Se borrará \"$titulo\" del plan, junto con sus pasos si los tiene. Esto no se puede deshacer.")
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirmar,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) { Text("Sí, eliminar") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancelar) { Text("Cancelar") }
-        }
-    )
 }
 
 /**
@@ -808,12 +887,11 @@ private fun EstadoErrorPreview() {
     }
 }
 
-@Preview(showBackground = true)
+/** Fondo que aparece al deslizar una tarjeta para borrarla. */
+@Preview(showBackground = true, heightDp = 120)
 @Composable
-private fun ConfirmarEliminacionDialogPreview() {
-    Equipo5cuidadosTheme {
-        ConfirmarEliminacionDialog("Caminata corta", onConfirmar = {}, onCancelar = {})
-    }
+private fun FondoEliminarPreview() {
+    Equipo5cuidadosTheme { FondoEliminar(visible = true) }
 }
 
 @Preview(showBackground = true)

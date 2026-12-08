@@ -20,10 +20,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +75,8 @@ fun PlanScreen(
     // collectAsStateWithLifecycle: deja de escuchar cuando la app pasa a segundo plano.
     val estado by viewModel.uiState.collectAsStateWithLifecycle()
     val detalle by viewModel.detalle.collectAsStateWithLifecycle()
+    val ultimoEliminado by viewModel.ultimoEliminado.collectAsStateWithLifecycle()
+    val restauraciones by viewModel.restauraciones.collectAsStateWithLifecycle()
     // FormularioHabitoDatos es Serializable: rememberSaveable lo conserva si se gira el teléfono.
     var datosFormulario by rememberSaveable { mutableStateOf<FormularioHabitoDatos?>(null) }
     var formularioDesdeRecomendacion by rememberSaveable { mutableStateOf(false) }
@@ -135,6 +143,10 @@ fun PlanScreen(
         onCambiarMostrarInactivos = viewModel::cambiarMostrarInactivos,
         onAlternarActivo = viewModel::alternarActivo,
         onEliminarHabito = viewModel::eliminarHabito,
+        habitoEliminado = ultimoEliminado,
+        onDeshacerEliminacion = viewModel::deshacerEliminacion,
+        onOlvidarEliminado = viewModel::olvidarEliminado,
+        generacionDeslizar = restauraciones,
         onBuscarRecomendaciones = viewModel::buscar,
         onAgregarRecomendacion = { abrirFormularioDesde(it) },
         onAbrirRecomendacion = viewModel::abrirDetalle,
@@ -148,6 +160,12 @@ fun PlanScreen(
 /**
  * Contenido de la pantalla Plan, sin ViewModel: recibe el [estado] y avisa con callbacks.
  * Tiene dos pestañas: "Mis hábitos" y "Recomendaciones".
+ *
+ * @param habitoEliminado último hábito borrado (del ViewModel). Mientras no sea null se muestra
+ *   la Snackbar "Hábito eliminado" con "Deshacer".
+ * @param onDeshacerEliminacion se llama si se toca "Deshacer".
+ * @param onOlvidarEliminado se llama si la Snackbar se cierra sola: el borrado queda definitivo.
+ * @param generacionDeslizar contador de "Deshacer"; reinicia el deslizamiento de las tarjetas.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,17 +175,35 @@ fun PlanContenido(
     onSeleccionarPersona: (Long) -> Unit,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
-    onEliminarHabito: (Long) -> Unit,
+    onEliminarHabito: (Habito) -> Unit,
     onBuscarRecomendaciones: (String) -> Unit,
     onAgregarRecomendacion: (Recomendacion) -> Unit,
     onAbrirRecomendacion: (Recomendacion) -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier,
     onAlternarGuardada: (String) -> Unit = {},
-    onAlternarLeida: (String) -> Unit = {}
+    onAlternarLeida: (String) -> Unit = {},
+    habitoEliminado: HabitoEliminado? = null,
+    onDeshacerEliminacion: () -> Unit = {},
+    onOlvidarEliminado: () -> Unit = {},
+    generacionDeslizar: Int = 0
 ) {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var mostrandoAyuda by rememberSaveable { mutableStateOf(false) }
+    val avisos = remember { SnackbarHostState() }
+
+    // Cada borrado nuevo muestra la Snackbar. Si se borra otro hábito antes de que se cierre,
+    // la key cambia: se cancela la Snackbar anterior y se muestra la del nuevo.
+    // Duración larga: a una persona mayor puede costarle llegar al botón a tiempo.
+    LaunchedEffect(habitoEliminado) {
+        if (habitoEliminado == null) return@LaunchedEffect
+        val resultado = avisos.showSnackbar(
+            message = "Hábito eliminado",
+            actionLabel = "Deshacer",
+            duration = SnackbarDuration.Long
+        )
+        if (resultado == SnackbarResult.ActionPerformed) onDeshacerEliminacion() else onOlvidarEliminado()
+    }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
     val plan = estado.planSeleccionado
     val persona = estado.personaActual
@@ -178,6 +214,7 @@ fun PlanContenido(
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(avisos) },
         topBar = {
             TopAppBar(
                 title = {
@@ -235,7 +272,13 @@ fun PlanContenido(
             }
 
             if (pestana == 0) {
-                PestanaHabitos(estado, onCambiarMostrarInactivos, onAlternarActivo, onEliminarHabito)
+                PestanaHabitos(
+                    estado = estado,
+                    onCambiarMostrarInactivos = onCambiarMostrarInactivos,
+                    onAlternarActivo = onAlternarActivo,
+                    onEliminarHabito = onEliminarHabito,
+                    generacionDeslizar = generacionDeslizar
+                )
             } else {
                 PestanaRecomendaciones(
                     estado = estado,
@@ -253,31 +296,22 @@ fun PlanContenido(
 
 /**
  * Pestaña "Mis hábitos": filtros y lista de hábitos del plan seleccionado.
- * `idAEliminar` guarda qué hábito espera confirmación; si es null, el diálogo no se muestra.
+ * Cada tarjeta se puede borrar deslizándola ([HabitoDeslizable]); no hay diálogo de
+ * confirmación porque la Snackbar "Deshacer" permite recuperar el hábito.
+ *
+ * @param generacionDeslizar contador de "Deshacer" del ViewModel (ver [HabitoDeslizable]).
  */
 @Composable
 fun PestanaHabitos(
     estado: PlanUiState,
     onCambiarMostrarInactivos: (Boolean) -> Unit,
     onAlternarActivo: (Habito) -> Unit,
-    onEliminarHabito: (Long) -> Unit
+    onEliminarHabito: (Habito) -> Unit,
+    generacionDeslizar: Int = 0
 ) {
     var filtro by rememberSaveable { mutableStateOf<TipoHabito?>(null) }
-    var idAEliminar by rememberSaveable { mutableStateOf<Long?>(null) }
     val habitos = estado.habitosVisibles(LocalDate.now())
         .filter { filtro == null || it.tipo() == filtro }
-
-    val aEliminar = estado.planSeleccionado?.habitos?.firstOrNull { it.id == idAEliminar }
-    if (aEliminar != null) {
-        ConfirmarEliminacionDialog(
-            titulo = aEliminar.titulo,
-            onConfirmar = {
-                onEliminarHabito(aEliminar.id)
-                idAEliminar = null
-            },
-            onCancelar = { idAEliminar = null }
-        )
-    }
 
     FiltroTipo(
         seleccionado = filtro,
@@ -289,7 +323,9 @@ fun PestanaHabitos(
     when {
         estado.personas.isEmpty() && estado.cargando -> EstadoCargando("Cargando el plan…")
         else -> LazyColumn(
-            contentPadding = PaddingValues(bottom = 88.dp), // espacio para el botón flotante
+            // Espacio para el botón flotante (~56 dp) y la Snackbar (~64 dp) que se apila encima:
+            // así el último hábito se puede subir hasta verse completo.
+            contentPadding = PaddingValues(bottom = 160.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (estado.hitos.isNotEmpty()) {
@@ -306,10 +342,11 @@ fun PestanaHabitos(
                     EstadoVacio("No hay hábitos para mostrar")
                 }
                 else -> items(habitos, key = { it.id }) { habito ->
-                    HabitoCard(
-                        habito,
+                    HabitoDeslizable(
+                        habito = habito,
+                        generacion = generacionDeslizar,
                         onAlternarActivo = { onAlternarActivo(habito) },
-                        onEliminar = { idAEliminar = habito.id }
+                        onEliminar = { onEliminarHabito(habito) }
                     )
                 }
             }
