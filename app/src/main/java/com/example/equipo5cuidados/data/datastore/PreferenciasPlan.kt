@@ -40,22 +40,22 @@ data class ProgresoPlanPreferencias(
  *
  * @param contexto contexto de la app (se usa para llegar al DataStore).
  */
-class PreferenciasPlan(private val contexto: Context) {
+class PreferenciasPlan(private val contexto: Context) : PreferenciasPlanRepository {
 
     /** Id de la persona elegida la última vez, o null si nunca se eligió una. */
-    val personaSeleccionada: Flow<Long?> =
+    override val personaSeleccionada: Flow<Long?> =
         contexto.dataStorePlan.data.map { preferencias ->
             preferencias[LLAVE_PERSONA_SELECCIONADA]
         }
 
     /** true si se deben mostrar también los hábitos desactivados (por defecto, false). */
-    val mostrarInactivos: Flow<Boolean> =
+    override val mostrarInactivos: Flow<Boolean> =
         contexto.dataStorePlan.data.map { preferencias ->
             preferencias[LLAVE_MOSTRAR_INACTIVOS] ?: false
         }
 
     /** Hitos del cuidador y conjuntos de recomendaciones leídas y guardadas. */
-    val progreso: Flow<ProgresoPlanPreferencias> =
+    override val progreso: Flow<ProgresoPlanPreferencias> =
         contexto.dataStorePlan.data.map { preferencias ->
             ProgresoPlanPreferencias(
                 primerHabitoCreado = preferencias[LLAVE_PRIMER_HABITO_CREADO] ?: false,
@@ -70,21 +70,21 @@ class PreferenciasPlan(private val contexto: Context) {
         }
 
     /** Guarda la persona seleccionada. */
-    suspend fun guardarPersona(id: Long) {
+    override suspend fun guardarPersona(id: Long) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_PERSONA_SELECCIONADA] = id
         }
     }
 
     /** Guarda si se muestran los hábitos desactivados. */
-    suspend fun cambiarMostrarInactivos(mostrar: Boolean) {
+    override suspend fun cambiarMostrarInactivos(mostrar: Boolean) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_MOSTRAR_INACTIVOS] = mostrar
         }
     }
 
     /** Marca el hito "Primer paso" y registra que se organizó el plan de [personaId]. */
-    suspend fun registrarHabitoCreado(personaId: Long) {
+    override suspend fun registrarHabitoCreado(personaId: Long) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_PRIMER_HABITO_CREADO] = true
             preferencias[LLAVE_PERSONAS_ORGANIZADAS] =
@@ -93,7 +93,7 @@ class PreferenciasPlan(private val contexto: Context) {
     }
 
     /** Marca que se agregó al menos una recomendación y registra a [personaId]. */
-    suspend fun registrarRecomendacionAgregada(personaId: Long) {
+    override suspend fun registrarRecomendacionAgregada(personaId: Long) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_RECOMENDACION_AGREGADA] = true
             preferencias[LLAVE_PERSONAS_ORGANIZADAS] =
@@ -102,7 +102,7 @@ class PreferenciasPlan(private val contexto: Context) {
     }
 
     /** Registra que el cuidador organizó hábitos en el plan de [personaId]. */
-    suspend fun registrarPersonaOrganizada(personaId: Long) {
+    override suspend fun registrarPersonaOrganizada(personaId: Long) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_PERSONAS_ORGANIZADAS] =
                 preferencias[LLAVE_PERSONAS_ORGANIZADAS].orEmpty() + personaId.toString()
@@ -110,7 +110,7 @@ class PreferenciasPlan(private val contexto: Context) {
     }
 
     /** Marca una recomendación como leída (por ejemplo, al abrir su detalle). */
-    suspend fun marcarRecomendacionLeida(id: String) {
+    override suspend fun marcarRecomendacionLeida(id: String) {
         contexto.dataStorePlan.edit { preferencias ->
             preferencias[LLAVE_RECOMENDACIONES_LEIDAS] =
                 preferencias[LLAVE_RECOMENDACIONES_LEIDAS].orEmpty() + id
@@ -118,7 +118,7 @@ class PreferenciasPlan(private val contexto: Context) {
     }
 
     /** Cambia entre leída y no leída la recomendación [id]. */
-    suspend fun alternarRecomendacionLeida(id: String) {
+    override suspend fun alternarRecomendacionLeida(id: String) {
         contexto.dataStorePlan.edit { preferencias ->
             val actuales = preferencias[LLAVE_RECOMENDACIONES_LEIDAS].orEmpty()
             preferencias[LLAVE_RECOMENDACIONES_LEIDAS] =
@@ -127,7 +127,7 @@ class PreferenciasPlan(private val contexto: Context) {
     }
 
     /** Guarda o quita de "Para leer después" la recomendación [id]. */
-    suspend fun alternarRecomendacionGuardada(id: String) {
+    override suspend fun alternarRecomendacionGuardada(id: String) {
         contexto.dataStorePlan.edit { preferencias ->
             val actuales = preferencias[LLAVE_RECOMENDACIONES_GUARDADAS].orEmpty()
             preferencias[LLAVE_RECOMENDACIONES_GUARDADAS] =

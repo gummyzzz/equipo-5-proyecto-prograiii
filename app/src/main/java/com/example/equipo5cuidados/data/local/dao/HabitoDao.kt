@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,19 @@ interface HabitoDao {
     /** Guarda los [pasos]; si ya existe uno con el mismo (habitoId, orden), lo reemplaza. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarPasos(pasos: List<PasoRutinaEntity>)
+
+    /**
+     * Guarda el [habito] y sus [pasos] juntos en una sola transacción de Room.
+     * Si falla la inserción de los pasos, Room revierte también la inserción del hábito
+     * para evitar que queden rutinas sin pasos (por ejemplo, al usar "Deshacer").
+     */
+    @Transaction
+    suspend fun insertarHabitoConPasos(habito: HabitoEntity, pasos: List<PasoRutinaEntity>) {
+        insertarHabitos(listOf(habito))
+        if (pasos.isNotEmpty()) {
+            insertarPasos(pasos)
+        }
+    }
 
     /** Activa o desactiva un hábito sin tocar el resto de sus datos. */
     @Query("UPDATE habitos SET activo = :activo WHERE id = :id")

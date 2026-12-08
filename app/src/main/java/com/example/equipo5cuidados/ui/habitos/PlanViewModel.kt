@@ -13,6 +13,7 @@ import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
 import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
+import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.remote.RetrofitClient
@@ -39,8 +40,8 @@ import java.time.LocalDate
 /**
  * ViewModel de la pantalla Plan (área 2), patrón MVVM.
  *
- * Recibe sus dependencias por **constructor**: los repositorios como **interfaces**
- * (principio D de SOLID) y las [PreferenciasPlan] de DataStore.
+ * Recibe sus dependencias por **constructor**: todas como **interfaces** (principio D de SOLID),
+ * incluidos los repositorios y [PreferenciasPlanRepository].
  * No es AndroidViewModel: se crea con [Factory], que arma las implementaciones reales.
  *
  * Flujo de datos:
@@ -54,7 +55,7 @@ import java.time.LocalDate
 class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
-    private val preferencias: PreferenciasPlan,
+    private val preferencias: PreferenciasPlanRepository,
     private val personasRepositorio: PersonasRepository
 ) : ViewModel() {
 
