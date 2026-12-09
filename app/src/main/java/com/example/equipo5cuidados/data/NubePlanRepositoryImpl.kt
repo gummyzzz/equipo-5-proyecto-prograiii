@@ -8,6 +8,7 @@ import com.example.equipo5cuidados.data.remote.dto.EliminarHabitoCuerpo
 import com.example.equipo5cuidados.data.remote.dto.PlanNubeCuerpo
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoRutina
+import com.example.equipo5cuidados.model.TipoHabito
 import com.example.equipo5cuidados.util.Resultado
 import com.example.equipo5cuidados.util.llamarApi
 import kotlinx.coroutines.CancellationException
@@ -76,7 +77,7 @@ class NubePlanRepositoryImpl(
 
             dtos.map { dto ->
                 val entidad = dto.aEntidad()
-                val pasosEntidad = if (dto.tipo == "RUTINA") {
+                val pasosEntidad = if (dto.tipo == TipoHabito.RUTINA.name) {
                     val respPasos = api.obtenerPasosDeRutina(dto.id)
                     respPasos.data.map { p -> PasoRutinaEntity(habitoId = p.habitoId, orden = p.orden, instruccion = p.instruccion) }
                 } else {

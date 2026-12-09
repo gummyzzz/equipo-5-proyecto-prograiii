@@ -4,9 +4,11 @@ import com.example.equipo5cuidados.data.local.entity.HabitoEntity
 import com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity
 import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
 import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
+import com.example.equipo5cuidados.data.remote.dto.HabitoNubeCuerpo
+import com.example.equipo5cuidados.data.remote.dto.HabitoNubeDto
+import com.example.equipo5cuidados.data.remote.dto.PasoNubeCuerpo
 import com.example.equipo5cuidados.data.remote.dto.RecursoDto
 import com.example.equipo5cuidados.data.remote.dto.TemaDto
-import com.example.equipo5cuidados.data.remote.dto.*
 import com.example.equipo5cuidados.model.DetalleRecomendacion
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Frecuencia

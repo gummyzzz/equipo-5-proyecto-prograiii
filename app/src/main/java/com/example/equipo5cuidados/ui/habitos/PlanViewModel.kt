@@ -95,6 +95,12 @@ class PlanViewModel(
         _avisoNube.value = null
     }
 
+    /**
+     * Ejecuta el [bloque] que copia un cambio en la nube.
+     *
+     * Room ya guardó el cambio antes de llamar a esta función: la nube es solo una copia.
+     * Si la copia falla, no se deshace nada en el teléfono; solo se deja un aviso en [avisoNube].
+     */
     private suspend fun copiarEnNube(bloque: suspend () -> Resultado<Unit>) {
         val resultado = bloque()
         if (resultado is Resultado.Error) {
