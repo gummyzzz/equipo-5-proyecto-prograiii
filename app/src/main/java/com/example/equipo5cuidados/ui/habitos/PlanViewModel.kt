@@ -9,6 +9,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.HabitosRepositoryImpl
+import com.example.equipo5cuidados.data.NubePlanRepository
+import com.example.equipo5cuidados.data.NubePlanRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
 import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
@@ -16,6 +18,7 @@ import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.remote.PlanNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.repository.PersonasRepository
 import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
@@ -56,7 +59,8 @@ class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
     private val preferencias: PreferenciasPlanRepository,
-    private val personasRepositorio: PersonasRepository
+    private val personasRepositorio: PersonasRepository,
+    private val nube: NubePlanRepository
 ) : ViewModel() {
 
     /**
@@ -81,6 +85,42 @@ class PlanViewModel(
     private val error = MutableStateFlow<String?>(null)
     private val textoBusqueda = MutableStateFlow("")
     private val _detalle = MutableStateFlow<EstadoDetalle?>(null)
+
+    /** Aviso de sincronización con la nube (por ejemplo, si falla la red). */
+    private val _avisoNube = MutableStateFlow<String?>(null)
+    val avisoNube: StateFlow<String?> = _avisoNube.asStateFlow()
+
+    /** Limpia el aviso de la nube cuando la pantalla ya lo mostró. */
+    fun avisoNubeMostrado() {
+        _avisoNube.value = null
+    }
+
+    private suspend fun copiarEnNube(bloque: suspend () -> Resultado<Unit>) {
+        val resultado = bloque()
+        if (resultado is Resultado.Error) {
+            _avisoNube.value = "Guardado en el teléfono. No se pudo copiar a la nube."
+        }
+    }
+
+    /** Descarga los hábitos desde la nube y los guarda en Room. */
+    fun traerDeLaNube() {
+        val persona = uiState.value.personaActual ?: return
+        viewModelScope.launch {
+            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
+            when (val resultado = nube.descargarHabitos(planId)) {
+                is Resultado.Exito -> {
+                    val habitosDescargados = resultado.datos
+                    for (h in habitosDescargados) {
+                        habitosRepositorio.agregarHabito(planId, h)
+                    }
+                    _avisoNube.value = "Se trajeron ${habitosDescargados.size} hábitos de la nube."
+                }
+                is Resultado.Error -> {
+                    _avisoNube.value = resultado.mensaje
+                }
+            }
+        }
+    }
 
     /** Descarga del detalle en curso; se cancela si se cierra o se abre otro detalle. */
     private var trabajoDetalle: Job? = null
@@ -202,8 +242,10 @@ class PlanViewModel(
     fun alternarActivo(habito: Habito) {
         val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
-            habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
+            val nuevoEstado = !habito.activo
+            habitosRepositorio.cambiarActivo(habito.id, nuevoEstado)
             if (personaId != null) registrarAvance(personaId, AccionPlan.CAMBIAR_ACTIVO)
+            copiarEnNube { nube.cambiarActivo(habito.id, nuevoEstado) }
         }
     }
 
@@ -224,12 +266,6 @@ class PlanViewModel(
     /**
      * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
      * Si la persona todavía no tiene plan, primero se crea.
-     *
-     * Las recomendaciones ya no se guardan directo: abren el mismo formulario ya lleno
-     * ([datosDesdeRecomendacion]). Por eso este es el único punto de guardado, y [desdeRecomendacion]
-     * solo decide qué hito avanza:
-     * - `true`: "Cuidador informado" (agregó una recomendación al plan);
-     * - `false`: "Primer paso" (creó un hábito desde cero).
      */
     fun agregarHabito(habito: Habito, desdeRecomendacion: Boolean = false) {
         val persona = uiState.value.personaActual ?: return
@@ -240,6 +276,7 @@ class PlanViewModel(
                 persona.id,
                 if (desdeRecomendacion) AccionPlan.AGREGAR_RECOMENDACION else AccionPlan.CREAR_HABITO
             )
+            copiarEnNube { nube.subirHabito(persona.id, planId, habito) }
         }
     }
 
@@ -274,11 +311,6 @@ class PlanViewModel(
      * Borra el [habito] sin pedir confirmación: en su lugar, la pantalla muestra una Snackbar
      * con "Deshacer". Antes de borrar se guarda en memoria el hábito completo (con sus pasos)
      * y el id de su plan, que es lo que hace falta para volver a guardarlo igual.
-     *
-     * Solo se recuerda el último: si se borra otro, el anterior ya no se puede recuperar.
-     *
-     * Borrar no avanza ningún hito: `organizaElPlan(ELIMINAR_HABITO)` es false (si contara,
-     * deslizar + "Deshacer" ganaría "Espíritu Ayni" sin organizar nada).
      */
     fun eliminarHabito(habito: Habito) {
         val planId = uiState.value.planes
@@ -286,13 +318,12 @@ class PlanViewModel(
         _ultimoEliminado.value = HabitoEliminado(habito, planId)
         trabajoEliminar = viewModelScope.launch {
             habitosRepositorio.eliminarHabito(habito.id)
+            copiarEnNube { nube.eliminarHabito(habito.id) }
         }
     }
 
     /**
      * Vuelve a guardar el último hábito borrado, con el **mismo id** y sus pasos.
-     * No hace falta cambiar el repositorio: `agregarHabito` guarda con REPLACE, así que
-     * reinsertar la misma fila deja el hábito exactamente como estaba.
      */
     fun deshacerEliminacion() {
         val eliminado = _ultimoEliminado.value ?: return
@@ -300,9 +331,13 @@ class PlanViewModel(
         _restauraciones.update { it + 1 }
         val borrado = trabajoEliminar
         viewModelScope.launch {
-            // Si el usuario toca Deshacer muy rápido, primero termina el borrado y luego se restaura.
             borrado?.join()
             habitosRepositorio.agregarHabito(eliminado.planId, eliminado.habito)
+            val personaId = uiState.value.planes.find { it.id == eliminado.planId }?.personaId
+                ?: uiState.value.personaSeleccionada
+            if (personaId != null) {
+                copiarEnNube { nube.subirHabito(personaId, eliminado.planId, eliminado.habito) }
+            }
         }
     }
 
@@ -313,8 +348,6 @@ class PlanViewModel(
 
     /**
      * Descarga las recomendaciones de la API y actualiza la caché.
-     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
-     * Si falla, guarda el mensaje en `error`; la caché anterior se sigue viendo.
      */
     fun actualizarRecomendaciones() {
         if (cargando.value) return
@@ -330,9 +363,7 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * las preferencias con DataStore y el `PersonasRepository` del área 1
-         * (se crea una sola vez; se usa para observar las personas y para la siembra inicial).
-         * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
+         * las preferencias con DataStore y el `PersonasRepository` del área 1.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -350,6 +381,10 @@ class PlanViewModel(
                         PreferenciasPersonas(app),
                         RetrofitClient.geminiApi,
                         BuildConfig.GEMINI_API_KEY
+                    ),
+                    nube = NubePlanRepositoryImpl(
+                        RetrofitClient.servicioNube(PlanNubeApiService::class.java),
+                        db.planDao()
                     )
                 )
             }

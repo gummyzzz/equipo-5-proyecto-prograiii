@@ -2,6 +2,7 @@ package com.example.equipo5cuidados.ui.habitos
 
 import com.example.equipo5cuidados.data.DatosPersonas
 import com.example.equipo5cuidados.data.HabitosRepository
+import com.example.equipo5cuidados.data.NubePlanRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.crearPlanPara
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
@@ -114,6 +115,35 @@ class PlanViewModelTest {
             )
             planes.update { it + nuevo }
             return nuevo.id
+        }
+    }
+
+    private class FakeNubePlanRepository(
+        var debeFallar: Boolean = false,
+        val habitosSubidos: MutableList<Habito> = mutableListOf(),
+        val habitosEliminados: MutableList<Long> = mutableListOf(),
+        var habitosParaDescargar: List<Habito> = emptyList()
+    ) : NubePlanRepository {
+        override suspend fun subirHabito(personaId: Long, planId: Long, habito: Habito): Resultado<Unit> {
+            if (debeFallar) return Resultado.Error("Error de red")
+            habitosSubidos.add(habito)
+            return Resultado.Exito(Unit)
+        }
+
+        override suspend fun cambiarActivo(habitoId: Long, activo: Boolean): Resultado<Unit> {
+            if (debeFallar) return Resultado.Error("Error de red")
+            return Resultado.Exito(Unit)
+        }
+
+        override suspend fun eliminarHabito(habitoId: Long): Resultado<Unit> {
+            if (debeFallar) return Resultado.Error("Error de red")
+            habitosEliminados.add(habitoId)
+            return Resultado.Exito(Unit)
+        }
+
+        override suspend fun descargarHabitos(planId: Long): Resultado<List<Habito>> {
+            if (debeFallar) return Resultado.Error("Error de red")
+            return Resultado.Exito(habitosParaDescargar)
         }
     }
 
@@ -274,7 +304,8 @@ class PlanViewModelTest {
             habitosRepositorio = FakeHabitosRepository(),
             recomendacionesRepositorio = FakeRecomendacionesRepository(),
             preferencias = FakePreferenciasPlan(),
-            personasRepositorio = FakePersonasRepository()
+            personasRepositorio = FakePersonasRepository(),
+            nube = FakeNubePlanRepository()
         )
         activarUiState(viewModel)
         advanceUntilIdle()
@@ -298,7 +329,8 @@ class PlanViewModelTest {
             habitosRepositorio = FakeHabitosRepository(),
             recomendacionesRepositorio = FakeRecomendacionesRepository(),
             preferencias = preferencias,
-            personasRepositorio = FakePersonasRepository()
+            personasRepositorio = FakePersonasRepository(),
+            nube = FakeNubePlanRepository()
         )
         activarUiState(viewModel)
         advanceUntilIdle()
@@ -330,7 +362,8 @@ class PlanViewModelTest {
             habitosRepositorio = FakeHabitosRepository(listOf(planInicial)),
             recomendacionesRepositorio = FakeRecomendacionesRepository(),
             preferencias = FakePreferenciasPlan(personaInicial = 1L),
-            personasRepositorio = FakePersonasRepository()
+            personasRepositorio = FakePersonasRepository(),
+            nube = FakeNubePlanRepository()
         )
         activarUiState(viewModel)
         advanceUntilIdle()
@@ -363,7 +396,8 @@ class PlanViewModelTest {
                 resultadoActualizar = Resultado.Error("Sin conexión a internet")
             ),
             preferencias = FakePreferenciasPlan(),
-            personasRepositorio = FakePersonasRepository()
+            personasRepositorio = FakePersonasRepository(),
+            nube = FakeNubePlanRepository()
         )
         activarUiState(viewModel)
         advanceUntilIdle()
@@ -388,7 +422,8 @@ class PlanViewModelTest {
             ),
             recomendacionesRepositorio = FakeRecomendacionesRepository(),
             preferencias = preferencias,
-            personasRepositorio = FakePersonasRepository()
+            personasRepositorio = FakePersonasRepository(),
+            nube = FakeNubePlanRepository()
         )
         activarUiState(viewModel)
         advanceUntilIdle()
@@ -397,6 +432,102 @@ class PlanViewModelTest {
         viewModel.eliminarHabito(rutina2)
         advanceUntilIdle()
 
+        assertTrue(preferencias.progresoActual.personasOrganizadasIds.isEmpty())
+        val espirituAyni = viewModel.uiState.value.hitos.first { it.id == "espiritu_ayni" }
+        assertFalse(espirituAyni.completado)
+    }
+
+    @Test
+    fun agregarHabito_guardaEnRoomYSubeALaNube() = runTest(dispatcher) {
+        val fakeNube = FakeNubePlanRepository()
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = fakeNube
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        val habito = rutinaConPasos(999L)
+        viewModel.agregarHabito(habito)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.planSeleccionado?.habitos?.size)
+        assertEquals(1, fakeNube.habitosSubidos.size)
+        assertEquals(habito.id, fakeNube.habitosSubidos.first().id)
+    }
+
+    @Test
+    fun siNubeFalla_habitoSigueInRoomYAvisoNubeTieneMensaje() = runTest(dispatcher) {
+        val fakeNube = FakeNubePlanRepository(debeFallar = true)
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = fakeNube
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        val habito = rutinaConPasos(888L)
+        viewModel.agregarHabito(habito)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.planSeleccionado?.habitos?.size)
+        assertEquals("Guardado en el teléfono. No se pudo copiar a la nube.", viewModel.avisoNube.value)
+    }
+
+    @Test
+    fun eliminarHabito_llamaALaNubeYDeshacerVuelveASubirElMismoId() = runTest(dispatcher) {
+        val habito = rutinaConPasos(777L)
+        val plan = PlanCuidado(1L, 1L, "Plan de Rosa", LocalDate.of(2026, 12, 1), listOf(habito))
+        val fakeNube = FakeNubePlanRepository()
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(listOf(plan)),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = fakeNube
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.eliminarHabito(habito)
+        advanceUntilIdle()
+
+        assertTrue(fakeNube.habitosEliminados.contains(777L))
+        assertTrue(viewModel.uiState.value.planSeleccionado?.habitos.orEmpty().isEmpty())
+
+        viewModel.deshacerEliminacion()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.planSeleccionado?.habitos?.size)
+        assertTrue(fakeNube.habitosSubidos.any { it.id == 777L })
+    }
+
+    @Test
+    fun traerDeLaNube_guardaEnRoomYNoCambiaProgresoEspirituAyni() = runTest(dispatcher) {
+        val habitoNube = rutinaConPasos(666L)
+        val fakeNube = FakeNubePlanRepository(habitosParaDescargar = listOf(habitoNube))
+        val preferencias = FakePreferenciasPlan(personaInicial = 1L)
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = preferencias,
+            personasRepositorio = FakePersonasRepository(),
+            nube = fakeNube
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.traerDeLaNube()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.planSeleccionado?.habitos?.size)
+        assertEquals("Se trajeron 1 hábitos de la nube.", viewModel.avisoNube.value)
         assertTrue(preferencias.progresoActual.personasOrganizadasIds.isEmpty())
         val espirituAyni = viewModel.uiState.value.hitos.first { it.id == "espiritu_ayni" }
         assertFalse(espirituAyni.completado)
