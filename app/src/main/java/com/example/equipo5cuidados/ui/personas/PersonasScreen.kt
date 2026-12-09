@@ -36,8 +36,18 @@ fun PersonasScreen(
     val cuidadores = uiState.personas.filter { it.esCuidador() }
     val totalPersonas = uiState.personas.size
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val mensajeNube = uiState.mensajeNube
+    if (mensajeNube != null) {
+        LaunchedEffect(mensajeNube) {
+            snackbarHostState.showSnackbar(mensajeNube)
+            viewModel.limpiarMensajeNube()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -51,6 +61,18 @@ fun PersonasScreen(
                     }
                 },
                 actions = {
+                    if (uiState.cargandoNube) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .padding(end = 8.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        TextButton(onClick = { viewModel.traerDeLaNube() }) {
+                            Text(text = "Traer de la nube")
+                        }
+                    }
                     TextButton(onClick = { viewModel.abrirDialogoIa(TipoIa.RESUMEN) }) {
                         Text(text = "IA")
                     }

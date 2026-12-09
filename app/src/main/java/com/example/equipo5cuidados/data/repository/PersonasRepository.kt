@@ -1,11 +1,14 @@
 package com.example.equipo5cuidados.data.repository
 
+import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.DatosPersonas
 import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
 import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.PersonaEntity
 import com.example.equipo5cuidados.data.remote.GeminiApiService
+import com.example.equipo5cuidados.data.remote.PersonasNubeApiService
+import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.remote.dto.GeminiContent
 import com.example.equipo5cuidados.data.remote.dto.GeminiPart
 import com.example.equipo5cuidados.data.remote.dto.GeminiRequest
@@ -30,6 +33,7 @@ interface PersonasRepository {
     suspend fun eliminarPersona(id: Long)
     suspend fun resumirSemanaParaCita(resumenRegistros: String, personas: List<Persona>): Resultado<String>
     suspend fun explicarTerminoMedico(termino: String): Resultado<String>
+    suspend fun traerDeLaNube(): Resultado<Unit>
 }
 
 class PersonasRepositoryImpl(
@@ -92,6 +96,62 @@ class PersonasRepositoryImpl(
 
     override suspend fun eliminarPersona(id: Long) {
         personaDao.eliminarPersona(id)
+    }
+
+    override suspend fun traerDeLaNube(): Resultado<Unit> {
+        val apiKey = BuildConfig.SQLITECLOUD_API_KEY
+        if (apiKey.isBlank()) {
+            return Resultado.Error("API Key de SQLite Cloud no configurada.")
+        }
+        val api = RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
+
+        val resultadoPersonas = llamarApi { api.listarPersonas(apiKey) }
+        val resultadoContactos = llamarApi { api.listarContactos(apiKey) }
+
+        return when {
+            resultadoPersonas is Resultado.Error -> resultadoPersonas
+            resultadoContactos is Resultado.Error -> resultadoContactos
+            resultadoPersonas is Resultado.Exito && resultadoContactos is Resultado.Exito -> {
+                val personasDto = resultadoPersonas.datos.data
+                val contactosDto = resultadoContactos.datos.data
+
+                val personasEntity = personasDto.map { dto ->
+                    PersonaEntity(
+                        id = dto.id,
+                        nombre = dto.nombre,
+                        telefono = dto.telefono,
+                        fotoUri = dto.fotoUri,
+                        esCuidador = dto.esCuidador == 1,
+                        rolCuidador = dto.rolCuidador,
+                        pinHash = dto.pinHash,
+                        cuidadorActivo = dto.cuidadorActivo == 1,
+                        esPersonaCuidada = dto.esPersonaCuidada == 1,
+                        colorPerfil = dto.colorPerfil,
+                        notas = dto.notas,
+                        consentimientoRegistrado = dto.consentimientoRegistrado == 1,
+                        cuidadoPorIds = dto.cuidadoPorIds
+                    )
+                }
+
+                val contactosEntity = contactosDto.map { dto ->
+                    ContactoEmergenciaEntity(
+                        id = dto.id,
+                        personaCuidadaId = dto.personaCuidadaId,
+                        nombre = dto.nombre,
+                        telefono = dto.telefono,
+                        parentesco = dto.parentesco,
+                        esPrincipal = dto.esPrincipal == 1
+                    )
+                }
+
+                personaDao.insertarPersonas(personasEntity)
+                if (contactosEntity.isNotEmpty()) {
+                    personaDao.insertarContactos(contactosEntity)
+                }
+                Resultado.Exito(Unit)
+            }
+            else -> Resultado.Error("Error al sincronizar con la nube.")
+        }
     }
 
     override suspend fun resumirSemanaParaCita(resumenRegistros: String, personas: List<Persona>): Resultado<String> {
