@@ -3,6 +3,8 @@ package com.example.equipo5cuidados.ui.habitos
 import com.example.equipo5cuidados.data.DatosPersonas
 import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.NubePlanRepository
+import com.example.equipo5cuidados.data.NubePlanRepositoryImpl
+import com.example.equipo5cuidados.data.NubePlanRepositoryImplTest
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.crearPlanPara
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
@@ -531,5 +533,31 @@ class PlanViewModelTest {
         assertTrue(preferencias.progresoActual.personasOrganizadasIds.isEmpty())
         val espirituAyni = viewModel.uiState.value.hitos.first { it.id == "espiritu_ayni" }
         assertFalse(espirituAyni.completado)
+    }
+
+    @Test
+    fun traerDeLaNube_siFallanLosPasos_rutinaLocalConservaSusPasos() = runTest(dispatcher) {
+        val rutinaLocal = rutinaConPasos(id = 102L)
+        val plan = PlanCuidado(1L, 1L, "Plan de Rosa", LocalDate.of(2026, 12, 1), listOf(rutinaLocal))
+        val api = NubePlanRepositoryImplTest.FakePlanNubeApi(
+            habitos = listOf(NubePlanRepositoryImplTest.habitoNube(id = 102L)),
+            fallarPasos = true
+        )
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(listOf(plan)),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = NubePlanRepositoryImpl(api, NubePlanRepositoryImplTest.FakePlanDao())
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.traerDeLaNube()
+        advanceUntilIdle()
+
+        val rutina = viewModel.uiState.value.planSeleccionado?.habitos?.single() as HabitoRutina
+        assertEquals(rutinaLocal.pasos, rutina.pasos)
+        assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", viewModel.avisoNube.value)
     }
 }

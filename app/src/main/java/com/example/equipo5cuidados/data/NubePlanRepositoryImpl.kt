@@ -58,6 +58,13 @@ class NubePlanRepositoryImpl(
             Unit
         }
 
+    /**
+     * Descarga los hábitos del plan [planId] con sus pasos.
+     *
+     * Es "todo o nada": si falla la descarga de los pasos de cualquier rutina, falla toda la
+     * descarga ([Resultado.Error]) y quien llama no guarda nada en Room. Así no se reemplaza
+     * una rutina local por una copia sin pasos.
+     */
     override suspend fun descargarHabitos(planId: Long): Resultado<List<Habito>> =
         llamarApi {
             val respuestaHabitos = api.obtenerHabitosDePlan(planId)
@@ -66,12 +73,8 @@ class NubePlanRepositoryImpl(
             dtos.map { dto ->
                 val entidad = dto.aEntidad()
                 val pasosEntidad = if (dto.tipo == "RUTINA") {
-                    try {
-                        val respPasos = api.obtenerPasosDeRutina(dto.id)
-                        respPasos.data.map { p -> PasoRutinaEntity(habitoId = p.habitoId, orden = p.orden, instruccion = p.instruccion) }
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
+                    val respPasos = api.obtenerPasosDeRutina(dto.id)
+                    respPasos.data.map { p -> PasoRutinaEntity(habitoId = p.habitoId, orden = p.orden, instruccion = p.instruccion) }
                 } else {
                     emptyList()
                 }
