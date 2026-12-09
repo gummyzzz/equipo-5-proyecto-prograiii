@@ -1,0 +1,408 @@
+' =====================================================================
+' AYNI · Programación III (UPB) · Equipo 5
+' Diagrama de clases · SEGUNDO MOMENTO · Arquitectura (MVVM + Room + Retrofit + DataStore)
+' Código de la rama main al 3 de diciembre de 2026, 22:08 (commit 7fa54a1).
+' Las clases del modelo (Habito, PlanCuidado, Persona…) están en el diagrama de dominio.
+' =====================================================================
+
+@startuml Diagrama_Clases_Momento2_Arquitectura
+title AYNI · Diagrama de clases · Segundo momento · Arquitectura por capas
+
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam roundcorner 10
+skinparam defaultFontName Arial
+skinparam classFontSize 12
+skinparam classAttributeFontSize 10
+skinparam ArrowColor #2F4F6F
+skinparam packageStyle rectangle
+skinparam nodesep 20
+skinparam ranksep 40
+hide empty members
+
+' ============================ VISTA + VIEWMODEL ============================
+package "Vista + ViewModel (ui)" #F3F6FA {
+
+  package "Área 2 · Plan de hábitos" #EAF6EF {
+    class PlanScreen <<Composable>>
+    class PlanViewModel {
+      - habitosRepositorio: HabitosRepository
+      - recomendacionesRepositorio: RecomendacionesRepository
+      - preferencias: PreferenciasPlan
+      - personasRepositorio: PersonasRepository
+      + uiState: StateFlow<PlanUiState>
+      + detalle: StateFlow<EstadoDetalle?>
+      --
+      + seleccionarPersona(id: Long)
+      + buscar(texto: String)
+      + agregarHabito(habito: Habito)
+      + agregarDesdeRecomendacion(r: Recomendacion)
+      + alternarActivo(habito: Habito)
+      + eliminarHabito(id: Long)
+      + abrirDetalle(r: Recomendacion)
+      + actualizarRecomendaciones()
+      + {static} Factory: ViewModelProvider.Factory
+    }
+    class PlanUiState <<data>> {
+      + personas: List<PersonaDelPlan>
+      + planes: List<PlanCuidado>
+      + personaSeleccionada: Long?
+      + recomendaciones: List<Recomendacion>
+      + textoBusqueda: String
+      + recomendacionDelDia: Recomendacion?
+      + hitos: List<HitoCuidador>
+      + cargando: Boolean
+      + error: String?
+      + mostrarInactivos: Boolean
+      --
+      + habitosVisibles(hoy: LocalDate): List<Habito>
+    }
+    abstract class EstadoDetalle <<sealed>> {
+      Cargando · Listo · Error
+    }
+    class PersonaDelPlan <<data>> {
+      + id: Long
+      + nombre: String
+      + cuidadoPor: List<String>
+    }
+    class HitoCuidador <<data>> {
+      + titulo: String
+      + completado: Boolean
+      + detalleProgreso: String
+    }
+  }
+
+  package "Área 1 · Personas" #E8F0FB {
+    class PersonasScreen <<Composable>>
+    class PersonasViewModel {
+      - repository: PersonasRepository
+      + uiState: StateFlow<PersonasUiState>
+      --
+      + cambiarCuidadorActivo(pin: String)
+      + registrarPersona(p: Persona)
+      + resumirSemana(resumen: String)
+      + explicarTermino(termino: String)
+      + {static} Factory
+    }
+    class PersonasUiState <<data>> {
+      + personas: List<Persona>
+      + cuidadorActivo: Persona?
+      + cargandoIa: Boolean
+      + resultadoIa: String?
+    }
+  }
+
+  package "Área 3 · Medicamentos" #FDF1E4 {
+    class MedicamentosScreen <<Composable>>
+    class MedicamentosViewModel {
+      - cacheRepository: MedicamentosCacheRepository
+      - guardadoDao: MedicamentoGuardadoDao
+      + uiState: StateFlow<MedicamentosUiState>
+      --
+      + buscarEnCima()
+      + agregarMedicamento(nombre, dosis, cantidadPorToma, ...): Boolean
+      + registrarToma(id: Long)
+      + reponerInventario(id: Long, cantidad: Double)
+      + {static} Factory
+    }
+    class MedicamentosUiState <<data>> {
+      + medicamentos: List<HabitoMedicamento>
+      + cacheMedicamentos: List<MedicamentoCacheEntity>
+      + consultaCima: String
+      + cargandoCima: Boolean
+    }
+  }
+
+  package "Área 4 · Hoy (agenda)" #F6EEF8 {
+    class HoyScreen <<Composable>>
+  }
+}
+
+' ============================ REPOSITORIOS ============================
+package "Repositorios (data)" #FFFDF5 {
+  interface HabitosRepository {
+    + observarPlanes(): Flow<List<PlanCuidado>>
+    + sembrarSiVacio()
+    + agregarHabito(planId: Long, h: Habito)
+    + agregarDesdeRecomendacion(planId: Long, r: Recomendacion)
+    + cambiarActivo(id: Long, activo: Boolean)
+    + eliminarHabito(id: Long)
+    + obtenerOCrearPlan(personaId: Long, nombre: String): Long
+  }
+  class HabitosRepositoryImpl {
+    - planDao: PlanDao
+    - habitoDao: HabitoDao
+    - candadoPlanes: Mutex
+  }
+  interface RecomendacionesRepository {
+    + observarRecomendaciones(): Flow<List<Recomendacion>>
+    + buscarRecomendaciones(texto: String): Flow<List<Recomendacion>>
+    + actualizar(): Resultado<Int>
+    + obtenerDetalle(id: String): Resultado<DetalleRecomendacion>
+  }
+  class RecomendacionesRepositoryImpl {
+    - api: MyHealthfinderApiService
+    - dao: RecomendacionDao
+  }
+  interface PersonasRepository {
+    + observarPersonas(): Flow<List<Persona>>
+    + observarCuidadorActivo(): Flow<Persona?>
+    + sembrarSiVacio()
+    + insertarPersona(p: Persona)
+    + cambiarCuidadorActivo(id: Long)
+    + resumirSemanaParaCita(...): Resultado<String>
+    + explicarTerminoMedico(t: String): Resultado<String>
+  }
+  class PersonasRepositoryImpl {
+    - personaDao: PersonaDao
+    - preferenciasPersonas: PreferenciasPersonas
+    - geminiApi: GeminiApiService
+    - geminiApiKey: String
+  }
+  interface MedicamentosCacheRepository {
+    + observarCache(): Flow<List<MedicamentoCacheEntity>>
+    + sincronizarPorNombre(consulta: String): Resultado<Int>
+  }
+  class MedicamentosCacheRepositoryImpl {
+    - api: CimaApiService
+    - dao: MedicamentoCacheDao
+  }
+  class MapeadoresHabitos <<funciones de extensión>> {
+    + Habito.aEntidad(planId): HabitoEntity?
+    + HabitoEntity.aModelo(pasos): Habito
+    + PlanCuidado.aEntidad(): PlanCuidadoEntity
+    + PlanCuidadoEntity.aModelo(habitos): PlanCuidado
+    + TemaDto.aEntidad(): RecomendacionEntity?
+    + RecomendacionEntity.aModelo(): Recomendacion
+  }
+  class "Datos de ejemplo" as Datos <<object>> {
+    DatosHabitos · DatosPersonas
+    DatosMedicamentos · DatosAgenda
+  }
+}
+
+' ============================ FUENTES DE DATOS ============================
+package "Local · Room (data/local) · base cuidados (v5)" #EEF7F7 {
+  class AppDatabase <<RoomDatabase>> {
+    + planDao() · habitoDao() · recomendacionDao()
+    + personaDao() · medicamentoCacheDao()
+    + medicamentoGuardadoDao()
+    + {static} obtener(context): AppDatabase
+    --
+    MIGRACION_1_2 · MIGRACION_2_3 · MIGRACION_3_4 · MIGRACION_4_5
+  }
+  interface PlanDao <<Dao>> {
+    + observarPlanes(): Flow<List<PlanCuidadoEntity>>
+    + buscarPorPersona(personaId): PlanCuidadoEntity?
+    + contarPlanes(): Int
+  }
+  interface HabitoDao <<Dao>> {
+    + observarHabitos(): Flow<List<HabitoEntity>>
+    + observarPasos(): Flow<List<PasoRutinaEntity>>
+    + cambiarActivo(id, activo)
+    + eliminarHabito(id)
+  }
+  interface RecomendacionDao <<Dao>> {
+    + observarTodas(): Flow<List<RecomendacionEntity>>
+    + buscar(texto): Flow<List<RecomendacionEntity>>
+    + reemplazarTodas(lista) <<@Transaction>>
+  }
+  interface PersonaDao <<Dao>> {
+    + observarPersonas() · observarContactos()
+    + insertarPersona(p) · eliminarPersona(id)
+  }
+  interface MedicamentoCacheDao <<Dao>> {
+    + observarMedicamentosCache()
+    + insertarTodos(lista)
+  }
+  interface MedicamentoGuardadoDao <<Dao>> {
+    + observarMedicamentosGuardados()
+    + insertar(medicamento)
+  }
+  class PlanCuidadoEntity <<Entity planes_cuidado>> {
+    + id: Long <<PK>>
+    + personaId: Long
+    + nombre: String
+    + fechaInicio: String
+  }
+  class HabitoEntity <<Entity habitos>> {
+    + id: Long <<PK>>
+    + planId: Long <<FK>>
+    + tipo: String
+    + titulo · descripcion · fechaInicio · fechaFin
+    + activo · frecuencia · horas · diasSemana · cadaNDias
+    + columnas por tipo (nulas en los demás)
+  }
+  class PasoRutinaEntity <<Entity pasos_rutina>> {
+    + habitoId: Long <<PK, FK>>
+    + orden: Int <<PK>>
+    + instruccion: String
+  }
+  class RecomendacionEntity <<Entity recomendaciones_cache>> {
+    + id: String <<PK>>
+    + titulo: String
+  }
+  class PersonaEntity <<Entity personas>> {
+    + id: Long <<PK>>
+    + nombre · telefono · esCuidador
+    + esPersonaCuidada · cuidadoPorIds
+  }
+  class ContactoEmergenciaEntity <<Entity contactos_emergencia>> {
+    + id: Long <<PK>>
+    + personaCuidadaId: Long <<FK>>
+  }
+  class MedicamentoCacheEntity <<Entity medicamentos_cache>> {
+    + nregistro: String <<PK>>
+    + nombre · laboratorio · requiereReceta
+  }
+  class MedicamentoGuardadoEntity <<Entity medicamentos_guardados>> {
+    + id: Long <<PK>>
+    + nombre · dosisIndicada · cantidadPorToma · unidad
+    + cantidadDisponible · umbralDosis · horaMinutos
+  }
+}
+
+package "Remota · Retrofit (data/remote)" #FBF3EA {
+  class RetrofitClient <<object>> {
+    + myHealthfinderApi: MyHealthfinderApiService
+    + geminiApi: GeminiApiService
+    + cimaApi: CimaApiService
+  }
+  interface MyHealthfinderApiService {
+    + obtenerTemas(tipo, idioma): TemasResponseDto
+    + obtenerDetalleTema(idTema, idioma): DetalleTemaResponseDto
+  }
+  interface GeminiApiService {
+    + generarContenido(apiKey, request): GeminiResponse
+  }
+  interface CimaApiService {
+    + buscarMedicamentos(nombre): CimaMedicamentosResponseDto
+  }
+  class "DTO (dto/)" as DTO <<data>> {
+    TemasDtos · DetalleTemaDtos
+    GeminiDto · CimaDtos
+  }
+}
+
+package "Preferencias · DataStore (data/datastore)" #F4F0FB {
+  class PreferenciasPlan {
+    + personaSeleccionada: Flow<Long?>
+    + mostrarInactivos: Flow<Boolean>
+    + progreso: Flow<ProgresoPlanPreferencias>
+    --
+    + guardarPersona(id: Long)
+    + alternarRecomendacionGuardada(id: String)
+    + marcarRecomendacionLeida(id: String)
+  }
+  class PreferenciasPersonas {
+    + cuidadorActivoId: Flow<Long?>
+    + guardarCuidadorActivo(id: Long)
+  }
+}
+
+package "util (compartido)" #F5F5F5 {
+  abstract class "Resultado<T>" as Resultado <<sealed>> {
+    Exito(datos: T) · Error(mensaje: String)
+  }
+  class LlamarApi <<función>> {
+    + llamarApi(bloque): Resultado<T>
+  }
+}
+
+' ============================ RELACIONES ============================
+' Vista -> ViewModel -> estado
+PlanScreen ..> PlanViewModel : viewModel(Factory)
+PlanViewModel ..> PlanUiState : emite
+PlanViewModel ..> EstadoDetalle : emite
+PlanUiState o-- PersonaDelPlan
+PlanUiState o-- HitoCuidador
+PersonasScreen ..> PersonasViewModel : viewModel(Factory)
+PersonasViewModel ..> PersonasUiState : emite
+MedicamentosScreen ..> MedicamentosViewModel : viewModel(Factory)
+MedicamentosViewModel ..> MedicamentosUiState : emite
+HoyScreen ..> Datos : DatosAgenda (sin ViewModel)
+
+' ViewModel -> repositorios (dependen de interfaces)
+PlanViewModel -down-> HabitosRepository
+PlanViewModel -down-> RecomendacionesRepository
+PlanViewModel -down-> PersonasRepository : solo lectura + siembra
+PlanViewModel -down-> PreferenciasPlan
+PersonasViewModel -down-> PersonasRepository
+MedicamentosViewModel -down-> MedicamentosCacheRepository
+MedicamentosViewModel -down-> MedicamentoGuardadoDao : persistencia
+MedicamentosViewModel ..> Datos : DatosMedicamentos
+
+' Implementaciones
+HabitosRepository <|.down. HabitosRepositoryImpl
+RecomendacionesRepository <|.down. RecomendacionesRepositoryImpl
+PersonasRepository <|.down. PersonasRepositoryImpl
+MedicamentosCacheRepository <|.down. MedicamentosCacheRepositoryImpl
+
+' Repositorios -> fuentes de datos
+HabitosRepositoryImpl -down-> PlanDao
+HabitosRepositoryImpl -down-> HabitoDao
+HabitosRepositoryImpl ..> MapeadoresHabitos
+HabitosRepositoryImpl ..> Datos : siembra DatosHabitos
+RecomendacionesRepositoryImpl -down-> MyHealthfinderApiService : remota
+RecomendacionesRepositoryImpl -down-> RecomendacionDao : local (caché)
+RecomendacionesRepositoryImpl ..> MapeadoresHabitos
+RecomendacionesRepositoryImpl ..> LlamarApi
+PersonasRepositoryImpl -down-> PersonaDao
+PersonasRepositoryImpl --> PreferenciasPersonas
+PersonasRepositoryImpl -down-> GeminiApiService
+PersonasRepositoryImpl ..> Datos : siembra DatosPersonas
+PersonasRepositoryImpl ..> LlamarApi
+MedicamentosCacheRepositoryImpl -down-> CimaApiService : remota
+MedicamentosCacheRepositoryImpl -down-> MedicamentoCacheDao : local (caché)
+MedicamentosCacheRepositoryImpl ..> LlamarApi
+LlamarApi ..> Resultado
+
+' Room
+AppDatabase .up.> PlanDao : provee
+AppDatabase .up.> HabitoDao : provee
+AppDatabase .up.> RecomendacionDao : provee
+AppDatabase .up.> PersonaDao : provee
+AppDatabase .up.> MedicamentoCacheDao : provee
+AppDatabase .up.> MedicamentoGuardadoDao : provee
+PlanDao ..> PlanCuidadoEntity
+HabitoDao ..> HabitoEntity
+HabitoDao ..> PasoRutinaEntity
+RecomendacionDao ..> RecomendacionEntity
+PersonaDao ..> PersonaEntity
+PersonaDao ..> ContactoEmergenciaEntity
+MedicamentoCacheDao ..> MedicamentoCacheEntity
+MedicamentoGuardadoDao ..> MedicamentoGuardadoEntity
+HabitoEntity "0..*" --> "1" PlanCuidadoEntity : planId (CASCADE)
+PasoRutinaEntity "0..*" --> "1" HabitoEntity : habitoId (CASCADE)
+ContactoEmergenciaEntity "0..*" --> "1" PersonaEntity : personaCuidadaId (CASCADE)
+
+' Retrofit
+RetrofitClient .up.> MyHealthfinderApiService : crea
+RetrofitClient .up.> GeminiApiService : crea
+RetrofitClient .up.> CimaApiService : crea
+MyHealthfinderApiService ..> DTO
+GeminiApiService ..> DTO
+CimaApiService ..> DTO
+
+legend right
+  <b>Cómo leer este diagrama</b>
+  ----
+  <b>MVVM:</b> la pantalla solo dibuja; el ViewModel expone un StateFlow con el estado;
+  los repositorios deciden de dónde sale cada dato (Room, API o DataStore).
+  ----
+  <b>SOLID (D):</b> cada ViewModel depende de INTERFACES de repositorio y se crea con
+  una Factory. Las implementaciones (…Impl) reciben sus DAO y servicios por constructor.
+  ----
+  <b>Cache-first:</b> las pantallas leen de Room; las APIs solo escriben en Room
+  (recomendaciones y medicamentos de CIMA). Funciona sin internet.
+  ----
+  <b>cuidados.db v4:</b> v1 planes, hábitos y pasos (área 2) · v2 recomendaciones (área 2)
+  · v3 personas y contactos (área 1) · v4 caché de medicamentos (área 3).
+  ----
+  <b>Pendiente:</b> Hoy (área 4) todavía lee datos fijos (DatosAgenda → DatosHabitos);
+  debería leer HabitosRepository.observarPlanes(). Los medicamentos del área 3
+  (incluidos los añadidos), su inventario y las tomas viven en memoria;
+  solo la caché de CIMA está en Room.
+endlegend
+@enduml

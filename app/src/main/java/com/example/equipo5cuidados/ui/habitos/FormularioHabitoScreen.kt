@@ -44,12 +44,17 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * Formulario "Nuevo hábito" (área 2) para el plan [nombrePlan].
+ * Formulario de hábito (área 2) para el plan [nombrePlan].
  *
  * Guarda lo escrito en [FormularioHabitoDatos] con `rememberSaveable` (sobrevive al giro).
  * Al tocar Guardar llama a [construirHabito]: si hay errores, los muestra arriba;
  * si no, entrega el hábito con [onGuardar].
  *
+ * @param titulo texto de la barra superior: "Nuevo hábito" o "Agregar recomendación".
+ * @param datosIniciales con qué datos empieza el formulario (vacío, o lleno desde una
+ *   recomendación con [datosDesdeRecomendacion]). Se usa como **key** de `rememberSaveable`:
+ *   si se abre el formulario con otra recomendación, el estado se reinicia con los datos nuevos
+ *   y no quedan los de la anterior.
  * @param onCancelar vuelve a la lista sin guardar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,18 +63,20 @@ fun FormularioHabitoScreen(
     nombrePlan: String,
     onGuardar: (Habito) -> Unit,
     onCancelar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    titulo: String = "Nuevo hábito",
+    datosIniciales: FormularioHabitoDatos = FormularioHabitoDatos()
 ) {
-    var datos by rememberSaveable { mutableStateOf(FormularioHabitoDatos()) }
-    var plantillaElegida by rememberSaveable { mutableStateOf<String?>(null) }
-    var errores by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var datos by rememberSaveable(datosIniciales) { mutableStateOf(datosIniciales) }
+    var plantillaElegida by rememberSaveable(datosIniciales) { mutableStateOf<String?>(null) }
+    var errores by rememberSaveable(datosIniciales) { mutableStateOf(listOf<String>()) }
 
     Scaffold(
         modifier = modifier,
         topBar = {
             TopAppBar(title = {
                 Column {
-                    Text("Nuevo hábito")
+                    Text(titulo)
                     Text(nombrePlan, style = MaterialTheme.typography.bodySmall)
                 }
             })

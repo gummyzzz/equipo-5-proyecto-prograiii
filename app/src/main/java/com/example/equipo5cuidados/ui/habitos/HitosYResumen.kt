@@ -24,6 +24,34 @@ data class HitoCuidador(
     val detalleProgreso: String
 )
 
+/** Acciones del cuidador sobre un plan que el ViewModel registra para los hitos. */
+enum class AccionPlan {
+    /** Creó un hábito desde cero con el formulario. */
+    CREAR_HABITO,
+
+    /** Agregó una recomendación al plan (desde el formulario prellenado). */
+    AGREGAR_RECOMENDACION,
+
+    /** Activó o desactivó un hábito. */
+    CAMBIAR_ACTIVO,
+
+    /** Borró un hábito (deslizando o con el botón). */
+    ELIMINAR_HABITO
+}
+
+/**
+ * true si la [accion] cuenta como "organizar el plan" de una persona para el hito
+ * **Espíritu Ayni** (organizar el plan de más de una persona cuidada).
+ *
+ * Borrar **no** cuenta: con deslizar + "Deshacer" se podría ganar el logro sin haber
+ * organizado nada. Solo cuentan las acciones que construyen el plan.
+ * La regla vive aquí (función pura) para que el ViewModel la consulte y se pueda probar con JUnit.
+ */
+fun organizaElPlan(accion: AccionPlan): Boolean = when (accion) {
+    AccionPlan.CREAR_HABITO, AccionPlan.AGREGAR_RECOMENDACION, AccionPlan.CAMBIAR_ACTIVO -> true
+    AccionPlan.ELIMINAR_HABITO -> false
+}
+
 /**
  * Calcula los 4 hitos del cuidador a partir de los [planes] en Room y el [progreso] en DataStore:
  * - **Primer paso:** crear el primer hábito desde cero.

@@ -1,0 +1,291 @@
+' =====================================================================
+' SISTEMA DE CUIDADOS · Programación III (UPB)
+' Diagrama de clases · SEGUNDO MOMENTO · Modelo de dominio
+' Alcance: las clases del paquete model. La persistencia (Room), las APIs
+' (Retrofit) y MVVM están en el diagrama de arquitectura.
+' Relaciones usadas: herencia, asociación y dependencia.
+' =====================================================================
+
+@startuml Diagrama_Clases_Momento2_Modelo
+title AYNI · Diagrama de clases · Segundo momento · Modelo de dominio
+
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam roundcorner 10
+skinparam defaultFontName Arial
+skinparam classFontSize 13
+skinparam classAttributeFontSize 11
+skinparam ArrowColor #2F4F6F
+skinparam packageStyle folder
+hide empty members
+left to right direction
+
+' ------------------- 1 · PERSONAS ------------------
+package "1 · Personas" #E8F0FB {
+  enum RolCuidador <<enumeration>> {
+    ADMINISTRADOR
+    COLABORADOR
+  }
+  class Persona {
+    - id: Long
+    - nombre: String
+    - telefono: String
+    - fotoUri: String?
+    --
+    + actualizarDatos(nombre: String, telefono: String): Persona
+    + iniciales(): String
+    + esCuidador(): Boolean
+    + esPersonaCuidada(): Boolean
+  }
+  class Cuidador {
+    - rol: RolCuidador
+    - pinHash: String
+    - activo: Boolean
+    --
+    + verificarPin(pin: String): Boolean
+    + puedeEditarPlan(): Boolean
+  }
+  class PersonaCuidada {
+    - colorPerfil: String
+    - notas: String
+    - consentimientoRegistrado: Boolean
+    --
+    + actualizarNotas(notas: String): PersonaCuidada
+    + contactoPrincipal(): ContactoEmergencia?
+  }
+  class ContactoEmergencia {
+    - id: Long
+    - nombre: String
+    - telefono: String
+    - parentesco: String
+    - esPrincipal: Boolean
+  }
+}
+
+' ------------------- 2 · PLAN DE HÁBITOS ------------------
+package "2 · Plan de hábitos" #EAF6EF {
+  enum TipoHabito <<enumeration>> {
+    MEDICAMENTO
+    RUTINA
+    MEDICION
+    SEGUIMIENTO
+  }
+  enum Frecuencia <<enumeration>> {
+    DIARIA
+    DIAS_SEMANA
+    CADA_N_DIAS
+    UNICA
+  }
+  enum FormatoEntrada <<enumeration>> {
+    ESCALA
+    SI_NO
+    NUMERO
+    TEXTO
+  }
+  class PlanCuidado {
+    - id: Long
+    - nombre: String
+    - fechaInicio: LocalDate
+    --
+    + agregar(h: Habito): PlanCuidado
+    + desactivar(habitoId: Long): PlanCuidado
+    + habitosVigentes(fecha: LocalDate): List<Habito>
+  }
+  abstract class Habito {
+    # id: Long
+    # titulo: String
+    # descripcion: String
+    # fechaInicio: LocalDate
+    # fechaFin: LocalDate?
+    # activo: Boolean
+    --
+    + {abstract} tipo(): TipoHabito
+    + estaVigente(fecha: LocalDate): Boolean
+    + validar(): List<String>
+    + aceptaValor(v: ValorRegistrado?): Boolean
+  }
+  class Programacion {
+    - frecuencia: Frecuencia
+    - horas: List<LocalTime>
+    - diasSemana: Set<DayOfWeek>
+    - cadaNDias: Int?
+    --
+    + ocurrenciasEn(fecha: LocalDate, inicio: LocalDate): List<LocalDateTime>
+    + descripcion(): String
+  }
+  class HabitoRutina {
+    - categoria: String
+    --
+    + tipo(): TipoHabito
+    + pasosOrdenados(): List<PasoRutina>
+  }
+  class PasoRutina {
+    - orden: Int
+    - instruccion: String
+  }
+  class HabitoMedicion {
+    - tipoMedicion: String
+    - unidad: String
+    - minimoValido: Double
+    - maximoValido: Double
+    --
+    + tipo(): TipoHabito
+    + aceptaValor(v: ValorRegistrado?): Boolean
+  }
+  class HabitoSeguimiento {
+    - pregunta: String
+    - formato: FormatoEntrada
+    - escalaMin: Int?
+    - escalaMax: Int?
+    --
+    + tipo(): TipoHabito
+    + aceptaValor(v: ValorRegistrado?): Boolean
+  }
+}
+
+' ------------- 2b · RECOMENDACIONES (área 2, API MyHealthfinder) -------------
+package "2 · Recomendaciones de salud" #EAF6EF {
+  class Recomendacion {
+    - id: String
+    - titulo: String
+  }
+  class DetalleRecomendacion {
+    - id: String
+    - titulo: String
+  }
+  class SeccionRecomendacion {
+    - titulo: String
+    - texto: String
+  }
+}
+
+' ------------- 3 · MEDICAMENTOS, AGENDA Y REGISTRO -------------
+package "3 · Medicamentos, agenda y registro" #FDF1E4 {
+  enum EstadoEvento <<enumeration>> {
+    PENDIENTE
+    POSPUESTO
+    REALIZADO
+    OMITIDO
+  }
+  enum ResultadoRegistro <<enumeration>> {
+    REALIZADO
+    OMITIDO
+  }
+  enum OrigenRegistro <<enumeration>> {
+    CUIDADOR
+    PERSONA_CUIDADA
+    SISTEMA
+  }
+  class HabitoMedicamento {
+    - nombre: String
+    - dosisIndicada: String
+    - cantidadPorToma: Double
+    - unidad: String
+    - colorIdentificacion: String
+    --
+    + tipo(): TipoHabito
+    + avisosPrevios(): List<CondicionToma>
+    + validar(): List<String>
+  }
+  class CondicionToma {
+    - id: Long
+    - texto: String
+    - requiereConfirmacion: Boolean
+  }
+  class Inventario {
+    - cantidadDisponible: Double
+    - umbralDosis: Int
+    --
+    + dosisRestantes(cantidadPorToma: Double): Int
+    + estaBajo(cantidadPorToma: Double): Boolean
+    + descontar(cantidad: Double): Inventario
+    + reponer(cantidad: Double): Inventario
+  }
+  class EventoAgenda {
+    - id: Long
+    - personaId: Long
+    - fechaHoraPrevista: LocalDateTime
+    - pospuestoHasta: LocalDateTime?
+    - estado: EstadoEvento
+    --
+    + horaVigente(): LocalDateTime
+    + posponer(hasta: LocalDateTime): EventoAgenda
+    + registrar(r: RegistroActividad): EventoAgenda
+    + estaVencido(ahora: LocalDateTime, toleranciaMin: Int): Boolean
+  }
+  class RegistroActividad {
+    - id: Long
+    - fechaHoraReal: LocalDateTime
+    - resultado: ResultadoRegistro
+    - origen: OrigenRegistro
+    - observacion: String
+    - avisoPrevioConfirmado: Boolean
+    --
+    + fueAtrasado(prevista: LocalDateTime, toleranciaMin: Int): Boolean
+  }
+  class ValorRegistrado <<embebido>> {
+    - numero: Double?
+    - siNo: Boolean?
+    - texto: String?
+  }
+}
+
+' ---------------------------- RELACIONES -----------------------------
+' 1 · Personas
+Persona "1" --> "0..1" Cuidador : actúa como
+Persona "1" --> "0..1" PersonaCuidada : recibe cuidados como
+PersonaCuidada "1..*" -- "1..*" Cuidador : cuida
+PersonaCuidada "1" --> "0..*" ContactoEmergencia : contactos
+PersonaCuidada "1" <-- "1" PlanCuidado : pertenece a
+Cuidador --> "1" RolCuidador : rol
+
+' 2 · Plan y jerarquía de hábitos
+PlanCuidado "1" --> "0..*" Habito : contiene
+Habito "1" --> "1" Programacion : horario
+Habito <|-- HabitoMedicamento
+Habito <|-- HabitoRutina
+Habito <|-- HabitoMedicion
+Habito <|-- HabitoSeguimiento
+HabitoRutina "1" --> "0..*" PasoRutina : pasos
+Habito ..> TipoHabito : tipo()
+Programacion --> "1" Frecuencia : frecuencia
+HabitoSeguimiento --> "1" FormatoEntrada : formato
+
+' 2b · Recomendaciones
+DetalleRecomendacion "1" --> "1..*" SeccionRecomendacion : secciones
+Recomendacion ..> HabitoRutina : se agrega al plan como
+
+' 3 · Medicamentos, agenda y registro
+HabitoMedicamento "1" --> "0..*" CondicionToma : aviso previo
+HabitoMedicamento "1" --> "0..1" Inventario : existencias
+MedicamentoGuardadoEntity ..> HabitoMedicamento : mapea
+Habito "1" <-- "0..*" EventoAgenda : ocurrencia de
+EventoAgenda "1" --> "0..1" RegistroActividad : registro único
+RegistroActividad "1" --> "0..1" ValorRegistrado : valor
+RegistroActividad "0..*" --> "0..1" Cuidador : hecho por
+EventoAgenda --> "1" EstadoEvento : estado
+RegistroActividad --> "1" ResultadoRegistro : resultado
+RegistroActividad --> "1" OrigenRegistro : origen
+
+legend right
+  <b>Reglas de negocio · segundo momento</b>
+  ----
+  <b>Persona:</b> puede ser cuidadora, persona cuidada o ambas (al menos uno de los dos perfiles).
+  Cuidador y PersonaCuidada usan el id de su Persona. Nadie puede ser cuidador de sí mismo.
+  ----
+  <b>RegistroActividad:</b> un EventoAgenda tiene como máximo UN registro (evita la doble dosis).
+  origen = CUIDADOR -> cuidador obligatorio · PERSONA_CUIDADA o SISTEMA -> cuidador nulo.
+  ValorRegistrado solo existe para HabitoMedicion y HabitoSeguimiento.
+  ----
+  <b>Inventario:</b> umbralDosis = 3 o 5 (configurable).
+  dosisRestantes() = floor(cantidadDisponible / cantidadPorToma)
+  estaBajo() = dosisRestantes() <= umbralDosis
+  ----
+  <b>PlanCuidado:</b> uno por PersonaCuidada; se crea al agregarle su primer hábito.
+  Una Recomendacion agregada al plan se guarda como HabitoRutina (categoría «Recomendación»).
+  ----
+  <b>Alcance:</b> el modelo es el mismo del primer momento, más las recomendaciones.
+  Los datos ahora se guardan en Room (cuidados.db v4): ver el diagrama de arquitectura.
+endlegend
+@enduml

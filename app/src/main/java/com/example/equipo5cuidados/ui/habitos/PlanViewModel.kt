@@ -6,39 +6,51 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.equipo5cuidados.data.DatosPersonas
+import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.HabitosRepository
 import com.example.equipo5cuidados.data.HabitosRepositoryImpl
+import com.example.equipo5cuidados.data.NubePlanRepository
+import com.example.equipo5cuidados.data.NubePlanRepositoryImpl
 import com.example.equipo5cuidados.data.RecomendacionesRepository
 import com.example.equipo5cuidados.data.RecomendacionesRepositoryImpl
+import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
+import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.remote.PlanNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
+import com.example.equipo5cuidados.data.repository.PersonasRepository
+import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
  * ViewModel de la pantalla Plan (área 2), patrón MVVM.
  *
- * Recibe sus dependencias por **constructor**: los repositorios como **interfaces**
- * (principio D de SOLID) y las [PreferenciasPlan] de DataStore.
+ * Recibe sus dependencias por **constructor**: todas como **interfaces** (principio D de SOLID),
+ * incluidos los repositorios y [PreferenciasPlanRepository].
  * No es AndroidViewModel: se crea con [Factory], que arma las implementaciones reales.
  *
  * Flujo de datos:
  * - Room (planes, hábitos, recomendaciones) → repositorios → [uiState] → pantalla.
+ * - Room (personas cuidadas del área 1) → [PersonasRepository] → [personas] → [uiState] → pantalla.
+ *   El área 2 solo lee personas; lo único que escribe es la siembra inicial (ver `init`).
  * - DataStore (persona seleccionada, mostrar inactivos, hitos y lectura) → [uiState] → pantalla.
  * - La pantalla llama a las funciones públicas; estas escriben en Room o DataStore y los Flows
  *   avisan del cambio automáticamente.
@@ -46,15 +58,26 @@ import java.time.LocalDate
 class PlanViewModel(
     private val habitosRepositorio: HabitosRepository,
     private val recomendacionesRepositorio: RecomendacionesRepository,
-    private val preferencias: PreferenciasPlan,
-    private val personas: List<PersonaDelPlan>
+    private val preferencias: PreferenciasPlanRepository,
+    private val personasRepositorio: PersonasRepository,
+    private val nube: NubePlanRepository
 ) : ViewModel() {
+
+    /**
+     * Personas cuidadas leídas de Room (área 1) y convertidas a [PersonaDelPlan].
+     * Los ids de "cuidado por" se cambian por nombres buscando en la misma lista.
+     */
+    private val personas: Flow<List<PersonaDelPlan>> =
+        personasRepositorio.observarPersonas().map { lista ->
+            lista.mapNotNull { p -> p.aPersonaDelPlan { id -> lista.find { it.id == id } } }
+        }
 
     private data class EstadoLocalPlan(
         val cargando: Boolean,
         val error: String?,
         val textoBusqueda: String,
-        val progreso: ProgresoPlanPreferencias
+        val progreso: ProgresoPlanPreferencias,
+        val personas: List<PersonaDelPlan>
     )
 
     // Estado propio del ViewModel (lo que no viene de Room ni de DataStore).
@@ -63,8 +86,66 @@ class PlanViewModel(
     private val textoBusqueda = MutableStateFlow("")
     private val _detalle = MutableStateFlow<EstadoDetalle?>(null)
 
+    /** Aviso de sincronización con la nube (por ejemplo, si falla la red). */
+    private val _avisoNube = MutableStateFlow<String?>(null)
+    val avisoNube: StateFlow<String?> = _avisoNube.asStateFlow()
+
+    /** Limpia el aviso de la nube cuando la pantalla ya lo mostró. */
+    fun avisoNubeMostrado() {
+        _avisoNube.value = null
+    }
+
+    private suspend fun copiarEnNube(bloque: suspend () -> Resultado<Unit>) {
+        val resultado = bloque()
+        if (resultado is Resultado.Error) {
+            _avisoNube.value = "Guardado en el teléfono. No se pudo copiar a la nube."
+        }
+    }
+
+    /** Descarga los hábitos desde la nube y los guarda en Room. */
+    fun traerDeLaNube() {
+        val persona = uiState.value.personaActual ?: return
+        viewModelScope.launch {
+            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
+            when (val resultado = nube.descargarHabitos(planId)) {
+                is Resultado.Exito -> {
+                    val habitosDescargados = resultado.datos
+                    for (h in habitosDescargados) {
+                        habitosRepositorio.agregarHabito(planId, h)
+                    }
+                    _avisoNube.value = "Se trajeron ${habitosDescargados.size} hábitos de la nube."
+                }
+                is Resultado.Error -> {
+                    _avisoNube.value = resultado.mensaje
+                }
+            }
+        }
+    }
+
     /** Descarga del detalle en curso; se cancela si se cierra o se abre otro detalle. */
     private var trabajoDetalle: Job? = null
+
+    /**
+     * Último hábito borrado, para poder deshacer. Vive **solo en memoria**: es algo de unos
+     * segundos (lo que dura la Snackbar), por eso no se guarda en Room ni en DataStore.
+     */
+    private val _ultimoEliminado = MutableStateFlow<HabitoEliminado?>(null)
+
+    /** Hábito que se puede recuperar con "Deshacer", o null si no hay ninguno. */
+    val ultimoEliminado: StateFlow<HabitoEliminado?> = _ultimoEliminado.asStateFlow()
+
+    /**
+     * Cuántas veces se deshizo un borrado. La pantalla lo usa como key del estado de
+     * deslizamiento de cada tarjeta: al cambiar, el estado se crea de nuevo en "Settled".
+     * Así, si el hábito vuelve con el mismo id, la tarjeta no reaparece corrida ni invisible.
+     */
+    private val _restauraciones = MutableStateFlow(0)
+
+    /** Contador de "Deshacer" (ver [_restauraciones]). */
+    val restauraciones: StateFlow<Int> = _restauraciones.asStateFlow()
+
+    /** Borrado en curso; "Deshacer" espera a que termine para no volver a guardar antes de borrar. */
+    private var trabajoEliminar: Job? = null
 
     /**
      * Detalle de la recomendación abierta, o null si no hay ninguno abierto.
@@ -80,10 +161,13 @@ class PlanViewModel(
             textoBusqueda.flatMapLatest { recomendacionesRepositorio.buscarRecomendaciones(it) },
             preferencias.personaSeleccionada,
             preferencias.mostrarInactivos,
-            combine(cargando, error, textoBusqueda, preferencias.progreso) { estaCargando, mensaje, texto, progreso ->
-                EstadoLocalPlan(estaCargando, mensaje, texto, progreso)
+            combine(
+                cargando, error, textoBusqueda, preferencias.progreso, personas
+            ) { estaCargando, mensaje, texto, progreso, listaPersonas ->
+                EstadoLocalPlan(estaCargando, mensaje, texto, progreso, listaPersonas)
             }
         ) { planes, recomendaciones, persona, inactivos, local ->
+            val personas = local.personas
             // La persona guardada se usa aunque no tenga plan; si ya no es una persona
             // cuidada (o nunca se eligió una), se muestra la primera.
             val personaValida = persona?.takeIf { id -> personas.any { it.id == id } }
@@ -113,7 +197,18 @@ class PlanViewModel(
             initialValue = PlanUiState(cargando = true)
         )
 
+    /**
+     * Al crear el ViewModel:
+     * - Siembra los hábitos de ejemplo si la tabla está vacía.
+     * - Siembra las personas del área 1 con [PersonasRepository.sembrarSiVacio]. Hace falta
+     *   porque la app abre en Hoy y el usuario puede entrar a Plan antes que a Personas
+     *   (que es donde se sembraba); sin esto, el selector saldría vacío en una instalación nueva.
+     *   Es idempotente: cuenta las personas antes de insertar y, si ya hay alguna, no hace nada;
+     *   así no importa que Personas también la llame.
+     * - Pide las recomendaciones a la API para actualizar la caché.
+     */
     init {
+        viewModelScope.launch { personasRepositorio.sembrarSiVacio() }
         viewModelScope.launch { habitosRepositorio.sembrarSiVacio() }
         actualizarRecomendaciones()
     }
@@ -147,34 +242,41 @@ class PlanViewModel(
     fun alternarActivo(habito: Habito) {
         val personaId = uiState.value.personaSeleccionada
         viewModelScope.launch {
-            habitosRepositorio.cambiarActivo(habito.id, !habito.activo)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
+            val nuevoEstado = !habito.activo
+            habitosRepositorio.cambiarActivo(habito.id, nuevoEstado)
+            if (personaId != null) registrarAvance(personaId, AccionPlan.CAMBIAR_ACTIVO)
+            copiarEnNube { nube.cambiarActivo(habito.id, nuevoEstado) }
         }
     }
 
     /**
-     * Agrega la [recomendacion] como hábito de rutina al plan de la persona seleccionada.
-     * Si la persona todavía no tiene plan, primero se crea.
+     * Anota en DataStore el avance de los hitos por una [accion] sobre el plan de [personaId].
+     * Si la acción cuenta para "Espíritu Ayni" lo decide [organizaElPlan] (función pura y probada),
+     * así la regla está en un solo lugar.
      */
-    fun agregarDesdeRecomendacion(recomendacion: Recomendacion) {
-        val persona = uiState.value.personaActual ?: return
-        viewModelScope.launch {
-            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
-            habitosRepositorio.agregarDesdeRecomendacion(planId, recomendacion)
-            preferencias.registrarRecomendacionAgregada(persona.id)
+    private suspend fun registrarAvance(personaId: Long, accion: AccionPlan) {
+        when (accion) {
+            AccionPlan.CREAR_HABITO -> preferencias.registrarHabitoCreado(personaId)
+            AccionPlan.AGREGAR_RECOMENDACION -> preferencias.registrarRecomendacionAgregada(personaId)
+            AccionPlan.CAMBIAR_ACTIVO, AccionPlan.ELIMINAR_HABITO -> {}
         }
+        if (organizaElPlan(accion)) preferencias.registrarPersonaOrganizada(personaId)
     }
 
     /**
      * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
      * Si la persona todavía no tiene plan, primero se crea.
      */
-    fun agregarHabito(habito: Habito) {
+    fun agregarHabito(habito: Habito, desdeRecomendacion: Boolean = false) {
         val persona = uiState.value.personaActual ?: return
         viewModelScope.launch {
             val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
             habitosRepositorio.agregarHabito(planId, habito)
-            preferencias.registrarHabitoCreado(persona.id)
+            registrarAvance(
+                persona.id,
+                if (desdeRecomendacion) AccionPlan.AGREGAR_RECOMENDACION else AccionPlan.CREAR_HABITO
+            )
+            copiarEnNube { nube.subirHabito(persona.id, planId, habito) }
         }
     }
 
@@ -205,19 +307,47 @@ class PlanViewModel(
         _detalle.value = null
     }
 
-    /** Borra el hábito [habitoId] (la pantalla ya pidió confirmación). */
-    fun eliminarHabito(habitoId: Long) {
-        val personaId = uiState.value.personaSeleccionada
-        viewModelScope.launch {
-            habitosRepositorio.eliminarHabito(habitoId)
-            if (personaId != null) preferencias.registrarPersonaOrganizada(personaId)
+    /**
+     * Borra el [habito] sin pedir confirmación: en su lugar, la pantalla muestra una Snackbar
+     * con "Deshacer". Antes de borrar se guarda en memoria el hábito completo (con sus pasos)
+     * y el id de su plan, que es lo que hace falta para volver a guardarlo igual.
+     */
+    fun eliminarHabito(habito: Habito) {
+        val planId = uiState.value.planes
+            .firstOrNull { plan -> plan.habitos.any { it.id == habito.id } }?.id ?: return
+        _ultimoEliminado.value = HabitoEliminado(habito, planId)
+        trabajoEliminar = viewModelScope.launch {
+            habitosRepositorio.eliminarHabito(habito.id)
+            copiarEnNube { nube.eliminarHabito(habito.id) }
         }
     }
 
     /**
+     * Vuelve a guardar el último hábito borrado, con el **mismo id** y sus pasos.
+     */
+    fun deshacerEliminacion() {
+        val eliminado = _ultimoEliminado.value ?: return
+        _ultimoEliminado.value = null
+        _restauraciones.update { it + 1 }
+        val borrado = trabajoEliminar
+        viewModelScope.launch {
+            borrado?.join()
+            habitosRepositorio.agregarHabito(eliminado.planId, eliminado.habito)
+            val personaId = uiState.value.planes.find { it.id == eliminado.planId }?.personaId
+                ?: uiState.value.personaSeleccionada
+            if (personaId != null) {
+                copiarEnNube { nube.subirHabito(personaId, eliminado.planId, eliminado.habito) }
+            }
+        }
+    }
+
+    /** La Snackbar se cerró sin tocar "Deshacer": el borrado queda definitivo. */
+    fun olvidarEliminado() {
+        _ultimoEliminado.value = null
+    }
+
+    /**
      * Descarga las recomendaciones de la API y actualiza la caché.
-     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
-     * Si falla, guarda el mensaje en `error`; la caché anterior se sigue viendo.
      */
     fun actualizarRecomendaciones() {
         if (cargando.value) return
@@ -233,9 +363,7 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * las preferencias con DataStore y la lista de personas cuidadas leyendo
-         * `DatosPersonas` (área 1, solo lectura).
-         * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
+         * las preferencias con DataStore y el `PersonasRepository` del área 1.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -248,9 +376,16 @@ class PlanViewModel(
                         db.recomendacionDao()
                     ),
                     preferencias = PreferenciasPlan(app),
-                    personas = DatosPersonas.personasCuidadas().mapNotNull {
-                        it.aPersonaDelPlan(DatosPersonas::buscar)
-                    }
+                    personasRepositorio = PersonasRepositoryImpl(
+                        db.personaDao(),
+                        PreferenciasPersonas(app),
+                        RetrofitClient.geminiApi,
+                        BuildConfig.GEMINI_API_KEY
+                    ),
+                    nube = NubePlanRepositoryImpl(
+                        RetrofitClient.servicioNube(PlanNubeApiService::class.java),
+                        db.planDao()
+                    )
                 )
             }
         }

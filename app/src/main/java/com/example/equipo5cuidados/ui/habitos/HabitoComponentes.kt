@@ -1,6 +1,8 @@
 package com.example.equipo5cuidados.ui.habitos
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +13,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,24 +38,29 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.equipo5cuidados.R
@@ -57,7 +72,12 @@ import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.model.HabitoSeguimiento
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.model.TipoHabito
+import com.example.equipo5cuidados.ui.theme.AmbarClaro
 import com.example.equipo5cuidados.ui.theme.Equipo5cuidadosTheme
+import com.example.equipo5cuidados.ui.theme.TextoPrincipal
+
+/** Esquinas redondeadas de las tarjetas del plan. */
+private val FormaTarjeta = RoundedCornerShape(20.dp)
 
 /**
  * Fila de chips para elegir de quién se ve el plan: un chip por cada persona cuidada,
@@ -84,14 +104,165 @@ fun SelectorPersona(
     }
 }
 
-/** Texto "Cuidada por: …" con los nombres de quienes cuidan a la persona elegida. */
+/**
+ * Encabezado grande del plan: fondo en degradado azul ([degradadoEncabezado]) y texto blanco.
+ * En tema oscuro el degradado es más profundo para no encandilar y mantener el contraste.
+ * Muestra el nombre de la persona, quiénes la cuidan, cuántos hábitos tiene activos hoy
+ * y cuántos hay de cada tipo. Si todavía no tiene hábitos, muestra [mensajeSinHabitos].
+ *
+ * @param vigentes hábitos activos hoy (ya calculados por el estado; aquí solo se cuentan).
+ */
 @Composable
-fun CuidadaPor(nombres: List<String>) {
-    if (nombres.isEmpty()) return
-    Text(
-        "Cuidada por: ${nombres.joinToString(", ")}",
-        style = MaterialTheme.typography.bodyMedium
-    )
+fun EncabezadoPlan(
+    nombre: String,
+    cuidadoPor: List<String>,
+    vigentes: List<Habito>,
+    mensajeSinHabitos: String?,
+    modifier: Modifier = Modifier,
+    onTraerDeLaNube: (() -> Unit)? = null
+) {
+    val degradado = Brush.linearGradient(degradadoEncabezado())
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(FormaTarjeta)
+            .background(degradado)
+            .padding(20.dp)
+            // TalkBack lee todo el encabezado de una vez.
+            .semantics(mergeDescendants = true) {}
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = nombre,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            if (cuidadoPor.isNotEmpty()) {
+                Text(
+                    text = "Cuidada por: ${cuidadoPor.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White
+                )
+            }
+            if (mensajeSinHabitos != null) {
+                Text(
+                    text = mensajeSinHabitos,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = vigentes.size.toString(),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Column {
+                        Text(
+                            text = if (vigentes.size == 1) "hábito activo hoy" else "hábitos activos hoy",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Rutinas: ${vigentes.count { it is HabitoRutina }} · " +
+                                "Mediciones: ${vigentes.count { it is HabitoMedicion }} · " +
+                                "Seguimientos: ${vigentes.count { it is HabitoSeguimiento }}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+            if (onTraerDeLaNube != null) {
+                TextButton(
+                    onClick = onTraerDeLaNube,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Text("Traer de la nube")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Versión compacta de [EncabezadoPlan] (una línea de 56 dp) que se muestra al bajar en la lista.
+ *
+ * Mantiene el mismo degradado y texto blanco para que se reconozca como "el mismo" encabezado,
+ * pero solo dice lo esencial: de quién es el plan y cuántos hábitos tiene activos hoy.
+ * Así la lista gana casi todo el alto del encabezado completo.
+ */
+@Composable
+fun EncabezadoPlanCompacto(nombre: String, activos: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(degradadoEncabezado()))
+            .padding(horizontal = 20.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = nombre,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = if (activos == 1) "1 activo" else "$activos activos",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
+    }
+}
+
+/** Ícono vectorial de cada tipo de hábito. */
+private fun iconoTipo(tipo: TipoHabito): Int = when (tipo) {
+    TipoHabito.RUTINA -> R.drawable.ic_rutina
+    TipoHabito.MEDICION -> R.drawable.ic_medicion
+    TipoHabito.SEGUIMIENTO -> R.drawable.ic_seguimiento
+    TipoHabito.MEDICAMENTO -> R.drawable.ic_medicamentos
+}
+
+/**
+ * Círculo de 48 dp con el ícono del tipo: verde (rutina), azul (medición) o naranja (seguimiento).
+ * Si el hábito está desactivado, el círculo se ve gris (el texto "Desactivado" también lo dice).
+ */
+@Composable
+fun IconoTipoHabito(tipo: TipoHabito, activo: Boolean = true) {
+    val colores = if (activo) coloresTipo(tipo) else coloresNeutros()
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(colores.acento),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconoTipo(tipo)),
+            contentDescription = "Tipo: ${nombreTipo(tipo)}",
+            tint = colores.icono,
+            modifier = Modifier.size(26.dp)
+        )
+    }
 }
 
 /**
@@ -134,80 +305,87 @@ fun FiltroTipo(
 }
 
 /**
- * Tarjeta de un hábito. Muestra el tipo junto al título (sin apariencia de botón para no
+ * Tarjeta de un hábito con el fondo del color de su tipo (verde, azul o naranja; gris si está
+ * desactivado). Muestra el tipo junto al título (sin apariencia de botón para no
  * confundirlo con una acción), una línea divisoria y debajo el horario, resumen e interruptor.
  * Al tocarla se despliegan los detalles.
  *
+ * Hay tres formas de borrar, y las tres hacen lo mismo (borran al instante y la pantalla
+ * ofrece "Deshacer" en una Snackbar):
+ * - deslizar la tarjeta hacia la izquierda ([HabitoDeslizable]);
+ * - el botón "Eliminar hábito" del detalle desplegado, para quien no puede o no sabe deslizar;
+ * - la acción de accesibilidad "Eliminar" de TalkBack (`customActions`), que se ofrece sin
+ *   tener que abrir la tarjeta ni hacer gestos.
+ *
  * @param onAlternarActivo se llama al tocar el interruptor "Activo".
- * @param onEliminar se llama al tocar "Eliminar hábito" (está en el detalle desplegado,
- *   para evitar toques sin querer; la pantalla pide confirmación antes de borrar).
+ * @param onEliminar borra el hábito (sin diálogo: "Deshacer" reemplaza a la confirmación).
  */
 @Composable
 fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: () -> Unit = {}) {
     var expandida by rememberSaveable(habito.id) { mutableStateOf(false) }
-    val coloresTarjeta = if (habito.activo) {
-        CardDefaults.cardColors()
-    } else {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-    }
+    val colores = if (habito.activo) coloresTipo(habito.tipo()) else coloresNeutros()
 
     Card(
-        colors = coloresTarjeta,
+        colors = CardDefaults.cardColors(containerColor = colores.fondo, contentColor = colores.texto),
+        shape = FormaTarjeta,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expandida = !expandida }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("Eliminar") {
+                        onEliminar()
+                        true
+                    }
+                )
+            }
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                            append(habito.titulo)
-                        }
-                        withStyle(
-                            SpanStyle(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Normal
-                            )
-                        ) {
-                            append(" · ${nombreTipo(habito.tipo())}")
-                        }
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
+                IconoTipoHabito(habito.tipo(), habito.activo)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = habito.titulo,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = nombreTipo(habito.tipo()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colores.textoSecundario
+                    )
+                }
                 Text(
                     text = if (expandida) "Ocultar ▴" else "Ver detalles ▾",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.Bold,
+                    color = colores.texto
                 )
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = colores.textoSecundario.copy(alpha = 0.4f))
 
-            Text(habito.programacion.descripcion(), style = MaterialTheme.typography.bodyMedium)
+            Text(habito.programacion.descripcion(), style = MaterialTheme.typography.bodyLarge)
 
             // Resumen corto según el tipo con clara separación para mediciones (registro manual)
             when (habito) {
                 is HabitoRutina -> {
                     val resumen = "${habito.categoria} · ${habito.pasos.size} pasos"
-                    if (resumen.isNotEmpty()) Text(resumen, style = MaterialTheme.typography.bodySmall)
+                    if (resumen.isNotEmpty()) Text(resumen, style = MaterialTheme.typography.bodyMedium)
                 }
                 is HabitoMedicion -> {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Text(
                         text = "Registro manual: ${habito.tipoMedicion} (${habito.unidad})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
                 is HabitoSeguimiento -> {
-                    if (habito.pregunta.isNotEmpty()) Text(habito.pregunta, style = MaterialTheme.typography.bodySmall)
+                    if (habito.pregunta.isNotEmpty()) Text(habito.pregunta, style = MaterialTheme.typography.bodyMedium)
                 }
                 else -> {}
             }
@@ -216,7 +394,10 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
 
             AnimatedVisibility(visible = expandida) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 4.dp),
+                        color = colores.textoSecundario.copy(alpha = 0.4f)
+                    )
                     if (habito.descripcion.isNotBlank()) Text(habito.descripcion)
                     when (habito) {
                         is HabitoRutina -> habito.pasosOrdenados().forEach { paso ->
@@ -238,14 +419,97 @@ fun HabitoCard(habito: Habito, onAlternarActivo: () -> Unit = {}, onEliminar: ()
                         }
                         else -> {}
                     }
+                    // Sobre fondo de color, el botón usa el color del texto de la tarjeta (no rojo).
                     OutlinedButton(
                         onClick = onEliminar,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        border = BorderStroke(1.dp, colores.texto),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.texto),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Eliminar hábito") }
                 }
             }
         }
+    }
+}
+
+/**
+ * [HabitoCard] que se puede borrar deslizándola de derecha a izquierda (solo en ese sentido,
+ * para que un roce hacia la derecha no borre nada). Al deslizar aparece un fondo rojo con una
+ * papelera y la palabra "Eliminar" (no depende solo del color).
+ *
+ * **Por qué el estado se crea con `remember` y no con `rememberSwipeToDismissBoxState`:**
+ * esa función guarda el estado con `rememberSaveable`, y la LazyColumn conserva lo guardado
+ * por key. Si después de "Deshacer" el hábito vuelve con el mismo id, el estado se restauraría
+ * como "deslizado": la tarjeta quedaría corrida o invisible y, como SwipeToDismissBox solo
+ * acepta gestos cuando está en Settled, tampoco se podría volver a deslizar. Con `remember`
+ * el estado nace siempre en Settled, y además [generacion] (cuántas veces se deshizo un borrado)
+ * es key del `remember`: si la tarjeta nunca llegó a salir de la lista (Deshacer muy rápido),
+ * el estado igual se crea de nuevo en Settled.
+ *
+ * @param generacion contador de "Deshacer" del ViewModel.
+ * @param onEliminar borra el hábito; la pantalla muestra la Snackbar "Deshacer".
+ */
+@Composable
+fun HabitoDeslizable(
+    habito: Habito,
+    generacion: Int,
+    onAlternarActivo: () -> Unit,
+    onEliminar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val umbral = SwipeToDismissBoxDefaults.positionalThreshold
+    val estado = remember(habito.id, generacion) {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, umbral)
+    }
+    // SwipeToDismissBox llama a onDismiss desde un LaunchedEffect que usa la función como key:
+    // si la función cambiara en cada recomposición, el borrado se repetiría. Por eso se usa una
+    // función estable que siempre llama a la versión más nueva de onEliminar.
+    val onEliminarActual by rememberUpdatedState(onEliminar)
+    val alDeslizar = remember {
+        { valor: SwipeToDismissBoxValue ->
+            if (valor == SwipeToDismissBoxValue.EndToStart) onEliminarActual()
+        }
+    }
+
+    SwipeToDismissBox(
+        state = estado,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = true,
+        onDismiss = alDeslizar,
+        backgroundContent = { FondoEliminar(visible = estado.dismissDirection == SwipeToDismissBoxValue.EndToStart) }
+    ) {
+        HabitoCard(habito, onAlternarActivo = onAlternarActivo, onEliminar = onEliminar)
+    }
+}
+
+/**
+ * Fondo rojo que se ve detrás de la tarjeta mientras se desliza: papelera y texto "Eliminar".
+ * Solo se pinta si [visible], para que no asome por las esquinas redondeadas en reposo.
+ */
+@Composable
+private fun FondoEliminar(visible: Boolean) {
+    if (!visible) return
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(FormaTarjeta)
+            .background(MaterialTheme.colorScheme.error)
+            .padding(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Eliminar",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onError
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_papelera),
+            contentDescription = "Eliminar",
+            tint = MaterialTheme.colorScheme.onError
+        )
     }
 }
 
@@ -275,30 +539,6 @@ fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
         // onCheckedChange = null: el clic lo maneja la fila completa.
         Switch(checked = activo, onCheckedChange = null)
     }
-}
-
-/**
- * Diálogo que pide confirmar antes de borrar el hábito [titulo].
- * Explica que también se borran los pasos y que no se puede deshacer.
- */
-@Composable
-fun ConfirmarEliminacionDialog(titulo: String, onConfirmar: () -> Unit, onCancelar: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text("¿Eliminar este hábito?") },
-        text = {
-            Text("Se borrará \"$titulo\" del plan, junto con sus pasos si los tiene. Esto no se puede deshacer.")
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirmar,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) { Text("Sí, eliminar") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancelar) { Text("Cancelar") }
-        }
-    )
 }
 
 /**
@@ -344,7 +584,7 @@ fun BuscadorRecomendaciones(
         leadingIcon = {
             Icon(
                 painter = painterResource(R.drawable.ic_buscar),
-                contentDescription = null
+                contentDescription = "Buscar"
             )
         },
         trailingIcon = {
@@ -362,25 +602,6 @@ fun BuscadorRecomendaciones(
 }
 
 /**
- * Tarjeta compacta con el resumen amable del plan actual debajo de "Cuidada por".
- */
-@Composable
-fun ResumenPlanCard(resumen: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = resumen,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-        )
-    }
-}
-
-/**
  * Tarjeta colapsable con los logros simples del cuidador (sin presión ni castigos).
  * Empieza cerrada para no quitar espacio a la lista; al tocarla se despliega.
  */
@@ -390,15 +611,15 @@ fun TarjetaHitosCuidador(hitos: List<HitoCuidador>, modifier: Modifier = Modifie
     var expandida by rememberSaveable { mutableStateOf(false) }
     val completados = hitos.count { it.completado }
 
-    Card(modifier = modifier.fillMaxWidth().clickable { expandida = !expandida }) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Card(shape = FormaTarjeta, modifier = modifier.fillMaxWidth().clickable { expandida = !expandida }) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Logros del cuidador · $completados de ${hitos.size}",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
@@ -463,6 +684,11 @@ fun TarjetaHitosCuidador(hitos: List<HitoCuidador>, modifier: Modifier = Modifie
 /**
  * Tarjeta destacada arriba de la pestaña Recomendaciones con el tema elegido para hoy
  * desde la caché local (sin internet).
+ *
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón dice
+ *   "Ya está en el plan" y se desactiva. **Se compara por título**: si el cuidador cambia el
+ *   título en el formulario antes de guardar, la recomendación vuelve a aparecer como disponible.
+ * @param onAgregar abre el formulario ya lleno con la recomendación (no guarda directo).
  */
 @Composable
 fun RecomendacionDelDiaCard(
@@ -475,56 +701,99 @@ fun RecomendacionDelDiaCard(
     onAlternarGuardada: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Naranja: pastel con texto oscuro en tema claro; naranja oscuro con texto claro en tema oscuro.
+    val colores = coloresNaranja()
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onAbrir),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        shape = FormaTarjeta,
+        colors = CardDefaults.cardColors(containerColor = colores.fondo, contentColor = colores.texto)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "Recomendación del día",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                val estadoTexto = buildList {
-                    if (guardada) add("★ Guardada")
-                    if (leida) add("✓ Leída")
-                }.joinToString(" · ")
-                if (estadoTexto.isNotEmpty()) {
+                IconoRecomendacion(fondo = colores.acento, colorIcono = colores.icono)
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = estadoTexto,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        text = "Recomendación del día",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colores.texto
                     )
+                    val estadoTexto = buildList {
+                        if (guardada) add("★ Guardada")
+                        if (leida) add("✓ Leída")
+                    }.joinToString(" · ")
+                    if (estadoTexto.isNotEmpty()) {
+                        Text(
+                            text = estadoTexto,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colores.textoSecundario
+                        )
+                    }
                 }
             }
             Text(
                 text = recomendacion.titulo,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = colores.texto
             )
+            val bordeOscuro = BorderStroke(1.dp, colores.texto)
+            val coloresContorno = ButtonDefaults.outlinedButtonColors(contentColor = colores.texto)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onAbrir, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Leer más")
-                }
-                TextButton(onClick = onAlternarGuardada, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (guardada) "★ Guardada" else "☆ Guardar")
-                }
+                OutlinedButton(
+                    onClick = onAbrir,
+                    border = bordeOscuro,
+                    colors = coloresContorno,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Leer más") }
+                OutlinedButton(
+                    onClick = onAlternarGuardada,
+                    border = bordeOscuro,
+                    colors = coloresContorno,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(if (guardada) "★ Guardada" else "☆ Guardar") }
             }
             Button(
                 onClick = onAgregar,
                 enabled = !yaAgregada,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colores.acento,
+                    contentColor = colores.icono,
+                    disabledContainerColor = colores.textoSecundario.copy(alpha = 0.2f),
+                    disabledContentColor = colores.texto
+                ),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text(if (yaAgregada) "Ya está en el plan" else "Agregar a mi plan")
+                Text(if (yaAgregada) "✓ Ya está en el plan" else "Agregar a mi plan")
             }
         }
+    }
+}
+
+/**
+ * Círculo de 48 dp con el ícono de bombilla para las recomendaciones.
+ * Por defecto: AmbarClaro con ícono oscuro en tema claro, y naranja suave con ícono oscuro
+ * en tema oscuro (un círculo pastel encandilaría sobre fondo negro).
+ */
+@Composable
+fun IconoRecomendacion(
+    fondo: Color = if (esTemaOscuro()) coloresNaranja().acento else AmbarClaro,
+    colorIcono: Color = if (esTemaOscuro()) coloresNaranja().icono else TextoPrincipal
+) {
+    Box(
+        modifier = Modifier.size(48.dp).clip(CircleShape).background(fondo),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_recomendacion),
+            contentDescription = "Recomendación",
+            tint = colorIcono,
+            modifier = Modifier.size(26.dp)
+        )
     }
 }
 
@@ -532,7 +801,10 @@ fun RecomendacionDelDiaCard(
  * Tarjeta de una recomendación de MyHealthfinder con sus acciones para leer,
  * guardar para después, marcar como leída y agregar al plan.
  *
- * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón se desactiva.
+ * @param yaAgregada true si el plan ya tiene un hábito con este título: el botón dice
+ *   "Ya está en el plan" y se desactiva. **Se compara por título**: si el cuidador cambia el
+ *   título en el formulario antes de guardar, la recomendación vuelve a aparecer como disponible.
+ * @param onAgregar abre el formulario ya lleno con la recomendación (no guarda directo).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -546,9 +818,20 @@ fun RecomendacionCard(
     onAlternarGuardada: () -> Unit = {},
     onAlternarLeida: () -> Unit = {}
 ) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(recomendacion.titulo, style = MaterialTheme.typography.titleMedium)
+    Card(shape = FormaTarjeta, modifier = Modifier.fillMaxWidth().clickable(onClick = onAbrir)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                IconoRecomendacion()
+                Text(
+                    text = recomendacion.titulo,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             val marcas = buildList {
                 if (guardada) add("★ Guardada para leer después")
@@ -557,8 +840,8 @@ fun RecomendacionCard(
             if (marcas.isNotEmpty()) {
                 Text(
                     text = marcas.joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -656,12 +939,23 @@ private fun EstadoErrorPreview() {
     }
 }
 
+/** Encabezado compacto que aparece al bajar en la lista. */
 @Preview(showBackground = true)
+@Preview(
+    name = "Modo oscuro",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
-private fun ConfirmarEliminacionDialogPreview() {
-    Equipo5cuidadosTheme {
-        ConfirmarEliminacionDialog("Caminata corta", onConfirmar = {}, onCancelar = {})
-    }
+private fun EncabezadoPlanCompactoPreview() {
+    Equipo5cuidadosTheme { EncabezadoPlanCompacto(nombre = "Rosa Mamani", activos = 3) }
+}
+
+/** Fondo que aparece al deslizar una tarjeta para borrarla. */
+@Preview(showBackground = true, heightDp = 120)
+@Composable
+private fun FondoEliminarPreview() {
+    Equipo5cuidadosTheme { FondoEliminar(visible = true) }
 }
 
 @Preview(showBackground = true)
@@ -678,9 +972,27 @@ private fun BuscadorRecomendacionesPreview() {
 
 @Preview(showBackground = true)
 @Composable
-private fun ResumenPlanCardPreview() {
+private fun EncabezadoPlanPreview() {
     Equipo5cuidadosTheme {
-        ResumenPlanCard("3 hábitos activos hoy · 1 rutina · 1 medición · 1 seguimiento")
+        EncabezadoPlan(
+            nombre = "Rosa Quispe",
+            cuidadoPor = listOf("Lucía Mamani"),
+            vigentes = DatosHabitos.planes.first().habitos,
+            mensajeSinHabitos = null
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun IconosTipoHabitoPreview() {
+    Equipo5cuidadosTheme {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconoTipoHabito(TipoHabito.RUTINA)
+            IconoTipoHabito(TipoHabito.MEDICION)
+            IconoTipoHabito(TipoHabito.SEGUIMIENTO)
+            IconoTipoHabito(TipoHabito.RUTINA, activo = false)
+        }
     }
 }
 
@@ -698,6 +1010,11 @@ private fun TarjetaHitosCuidadorPreview() {
 }
 
 @Preview(showBackground = true)
+@Preview(
+    name = "Modo oscuro",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES
+)
 @Composable
 private fun RecomendacionDelDiaCardPreview() {
     Equipo5cuidadosTheme {

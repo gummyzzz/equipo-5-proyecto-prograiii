@@ -2,7 +2,6 @@ package com.example.equipo5cuidados.data
 
 import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.PlanCuidado
-import com.example.equipo5cuidados.model.Recomendacion
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -24,12 +23,6 @@ interface HabitosRepository {
 
     /** Activa o desactiva el hábito [habitoId]. El cambio queda guardado aunque se cierre la app. */
     suspend fun cambiarActivo(habitoId: Long, activo: Boolean)
-
-    /**
-     * Convierte una [recomendacion] en un hábito de rutina del plan [planId]:
-     * categoría "Recomendación", diario a las 09:00, desde hoy.
-     */
-    suspend fun agregarDesdeRecomendacion(planId: Long, recomendacion: Recomendacion)
 
     /**
      * Guarda un [habito] nuevo (ya validado) en el plan [planId], con sus pasos si es una rutina.

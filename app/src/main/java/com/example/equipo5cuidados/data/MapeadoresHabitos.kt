@@ -6,6 +6,7 @@ import com.example.equipo5cuidados.data.local.entity.PlanCuidadoEntity
 import com.example.equipo5cuidados.data.local.entity.RecomendacionEntity
 import com.example.equipo5cuidados.data.remote.dto.RecursoDto
 import com.example.equipo5cuidados.data.remote.dto.TemaDto
+import com.example.equipo5cuidados.data.remote.dto.*
 import com.example.equipo5cuidados.model.DetalleRecomendacion
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Frecuencia
@@ -204,4 +205,57 @@ private fun HabitoEntity.aProgramacion(): Programacion = Programacion(
     horas = horas.split(",").filter { it.isNotBlank() }.map { LocalTime.parse(it) },
     diasSemana = diasSemana.split(",").filter { it.isNotBlank() }.map { DayOfWeek.valueOf(it) }.toSet(),
     cadaNDias = cadaNDias
+)
+
+// ---------- Nube (Área 2) ----------
+
+/** Convierte un [HabitoEntity] en el cuerpo para crear/actualizar en la nube. */
+fun HabitoEntity.aCuerpoNube(pasos: List<PasoRutinaEntity>): HabitoNubeCuerpo = HabitoNubeCuerpo(
+    id = id,
+    planId = planId,
+    tipo = tipo,
+    titulo = titulo,
+    descripcion = descripcion,
+    fechaInicio = fechaInicio,
+    fechaFin = fechaFin,
+    activo = activo,
+    frecuencia = frecuencia,
+    horas = horas,
+    diasSemana = diasSemana,
+    cadaNDias = cadaNDias,
+    categoria = categoria,
+    tipoMedicion = tipoMedicion,
+    unidad = unidad,
+    minimoValido = minimoValido,
+    maximoValido = maximoValido,
+    pregunta = pregunta,
+    formato = formato,
+    escalaMin = escalaMin,
+    escalaMax = escalaMax,
+    pasos = pasos.map { PasoNubeCuerpo(orden = it.orden, instruccion = it.instruccion) }
+)
+
+/** Convierte un [HabitoNubeDto] recibido de la nube en un [HabitoEntity] para Room. */
+fun HabitoNubeDto.aEntidad(): HabitoEntity = HabitoEntity(
+    id = id,
+    planId = planId,
+    tipo = tipo,
+    titulo = titulo,
+    descripcion = descripcion.orEmpty(),
+    fechaInicio = fechaInicio,
+    fechaFin = fechaFin,
+    activo = activo == 1,
+    frecuencia = frecuencia,
+    horas = horas.orEmpty(),
+    diasSemana = diasSemana.orEmpty(),
+    cadaNDias = cadaNDias,
+    categoria = categoria,
+    tipoMedicion = tipoMedicion,
+    unidad = unidad,
+    minimoValido = minimoValido,
+    maximoValido = maximoValido,
+    pregunta = pregunta,
+    formato = formato,
+    escalaMin = escalaMin,
+    escalaMax = escalaMax
 )
