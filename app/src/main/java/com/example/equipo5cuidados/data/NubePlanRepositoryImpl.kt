@@ -10,6 +10,7 @@ import com.example.equipo5cuidados.model.Habito
 import com.example.equipo5cuidados.model.HabitoRutina
 import com.example.equipo5cuidados.util.Resultado
 import com.example.equipo5cuidados.util.llamarApi
+import kotlinx.coroutines.CancellationException
 
 /**
  * Implementación de [NubePlanRepository] usando [PlanNubeApiService] y [PlanDao].
@@ -37,6 +38,9 @@ class NubePlanRepositoryImpl(
                             fechaInicio = planEntity.fechaInicio
                         )
                     )
+                } catch (e: CancellationException) {
+                    // Si la corrutina se canceló (por ejemplo, al cerrar la pantalla), debe detenerse de verdad.
+                    throw e
                 } catch (_: Exception) {
                     // Ignorar error al guardar plan si aún no está desplegado o falla
                 }
