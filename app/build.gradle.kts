@@ -28,6 +28,10 @@ android {
         }
         val geminiApiKey = localProperties.getProperty("GEMINI_API_KEY", "")
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+        val sqliteCloudUrl = localProperties.getProperty("SQLITECLOUD_URL", "https://sin-configurar.invalid/")
+        val sqliteCloudApiKey = localProperties.getProperty("SQLITECLOUD_API_KEY", "")
+        buildConfigField("String", "SQLITECLOUD_URL", "\"$sqliteCloudUrl\"")
+        buildConfigField("String", "SQLITECLOUD_API_KEY", "\"$sqliteCloudApiKey\"")
     }
 
     buildTypes {

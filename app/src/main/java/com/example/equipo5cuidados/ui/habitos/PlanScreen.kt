@@ -91,6 +91,7 @@ fun PlanScreen(
     val detalle by viewModel.detalle.collectAsStateWithLifecycle()
     val ultimoEliminado by viewModel.ultimoEliminado.collectAsStateWithLifecycle()
     val restauraciones by viewModel.restauraciones.collectAsStateWithLifecycle()
+    val avisoNube by viewModel.avisoNube.collectAsStateWithLifecycle()
     // FormularioHabitoDatos es Serializable: rememberSaveable lo conserva si se gira el teléfono.
     var datosFormulario by rememberSaveable { mutableStateOf<FormularioHabitoDatos?>(null) }
     var formularioDesdeRecomendacion by rememberSaveable { mutableStateOf(false) }
@@ -167,6 +168,9 @@ fun PlanScreen(
         onAlternarGuardada = viewModel::alternarRecomendacionGuardada,
         onAlternarLeida = viewModel::alternarRecomendacionLeida,
         onReintentar = viewModel::actualizarRecomendaciones,
+        avisoNube = avisoNube,
+        onAvisoNubeMostrado = viewModel::avisoNubeMostrado,
+        onTraerDeLaNube = viewModel::traerDeLaNube,
         modifier = modifier
     )
 }
@@ -215,7 +219,10 @@ fun PlanContenido(
     habitoEliminado: HabitoEliminado? = null,
     onDeshacerEliminacion: () -> Unit = {},
     onOlvidarEliminado: () -> Unit = {},
-    generacionDeslizar: Int = 0
+    generacionDeslizar: Int = 0,
+    avisoNube: String? = null,
+    onAvisoNubeMostrado: () -> Unit = {},
+    onTraerDeLaNube: () -> Unit = {}
 ) {
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var mostrandoAyuda by rememberSaveable { mutableStateOf(false) }
@@ -270,6 +277,15 @@ fun PlanContenido(
             duration = SnackbarDuration.Long
         )
         if (resultado == SnackbarResult.ActionPerformed) onDeshacerEliminacion() else onOlvidarEliminado()
+    }
+
+    LaunchedEffect(avisoNube) {
+        if (avisoNube == null) return@LaunchedEffect
+        avisos.showSnackbar(
+            message = avisoNube,
+            duration = SnackbarDuration.Long
+        )
+        onAvisoNubeMostrado()
     }
     val pestanas = listOf("Mis hábitos", "Recomendaciones")
     val plan = estado.planSeleccionado
@@ -345,7 +361,8 @@ fun PlanContenido(
                             cuidadoPor = it.cuidadoPor,
                             vigentes = vigentes,
                             // Sin hábitos: se muestra el mensaje amable del resumen del plan.
-                            mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null
+                            mensajeSinHabitos = if (plan?.habitos.isNullOrEmpty()) estado.resumenPlan(hoy) else null,
+                            onTraerDeLaNube = onTraerDeLaNube
                         )
                     } else {
                         EncabezadoPlanCompacto(nombre = it.nombre, activos = vigentes.size)

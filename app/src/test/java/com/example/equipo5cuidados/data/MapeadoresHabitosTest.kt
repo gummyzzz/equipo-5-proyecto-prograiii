@@ -1,6 +1,7 @@
 package com.example.equipo5cuidados.data
 
 import com.example.equipo5cuidados.data.remote.dto.TemaDto
+import com.example.equipo5cuidados.data.remote.dto.*
 import com.example.equipo5cuidados.model.FormatoEntrada
 import com.example.equipo5cuidados.model.Frecuencia
 import com.example.equipo5cuidados.model.HabitoMedicamento
@@ -134,5 +135,50 @@ class MapeadoresHabitosTest {
     fun temaDto_sinTituloOSinId_seDescarta() {
         assertNull(TemaDto("Topic", "25", "   ", "-1", "25").aEntidad())
         assertNull(TemaDto("Topic", null, "Mantenga su corazón sano", "-1", "25").aEntidad())
+    }
+
+    @Test
+    fun nubeDtoYCuerpoNube_idaYVuelta_rutinaMedicionSeguimiento() {
+        val inicio = LocalDate.of(2026, 12, 1)
+        val rutina = HabitoRutina(
+            id = 101,
+            titulo = "Rutina nube",
+            descripcion = "Desc",
+            fechaInicio = inicio,
+            programacion = Programacion(horas = listOf(LocalTime.of(8, 0))),
+            categoria = "Bienestar",
+            pasos = listOf(PasoRutina(1, "Paso 1"))
+        )
+        val entidadRutina = rutina.aEntidad(1L)!!
+        val cuerpoRutina = entidadRutina.aCuerpoNube(rutina.pasosAEntidades())
+        assertEquals(101L, cuerpoRutina.id)
+        assertEquals("RUTINA", cuerpoRutina.tipo)
+        assertEquals(1, cuerpoRutina.pasos.size)
+
+        val dtoRutina = HabitoNubeDto(
+            id = 101,
+            planId = 1L,
+            tipo = "RUTINA",
+            titulo = "Rutina nube",
+            descripcion = "Desc",
+            fechaInicio = "2026-12-01",
+            fechaFin = null,
+            activo = 1,
+            frecuencia = "DIARIA",
+            horas = "08:00",
+            diasSemana = "",
+            cadaNDias = null,
+            categoria = "Bienestar",
+            tipoMedicion = null,
+            unidad = null,
+            minimoValido = null,
+            maximoValido = null,
+            pregunta = null,
+            formato = null,
+            escalaMin = null,
+            escalaMax = null
+        )
+        val reconstruido = dtoRutina.aEntidad().aModelo(listOf(com.example.equipo5cuidados.data.local.entity.PasoRutinaEntity(101L, 1, "Paso 1")))
+        assertEquals(rutina, reconstruido)
     }
 }

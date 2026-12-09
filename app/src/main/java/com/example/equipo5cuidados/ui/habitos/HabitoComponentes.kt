@@ -118,7 +118,8 @@ fun EncabezadoPlan(
     cuidadoPor: List<String>,
     vigentes: List<Habito>,
     mensajeSinHabitos: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTraerDeLaNube: (() -> Unit)? = null
 ) {
     val degradado = Brush.linearGradient(degradadoEncabezado())
     Box(
@@ -178,6 +179,17 @@ fun EncabezadoPlan(
                             color = Color.White
                         )
                     }
+                }
+            }
+            if (onTraerDeLaNube != null) {
+                TextButton(
+                    onClick = onTraerDeLaNube,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Text("Traer de la nube")
                 }
             }
         }

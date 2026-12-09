@@ -25,7 +25,8 @@ La pestaña **Plan** muestra el plan de cuidados de cada persona en dos pestaña
 | Recomendaciones leídas y guardadas | Botones **Guardar** (para leer después) y **Ya leída**; al abrir un detalle que carga bien se marca leída sola. Filtros **Todas / Guardadas / Sin leer** | DataStore |
 | Plantillas rápidas | En **Nuevo hábito**, chips (Tomar agua, Caminata 10 min, Medir presión, Control de dolor) que llenan el formulario con un toque | — |
 | Resumen del plan | En el encabezado: número de hábitos activos hoy y cuántos hay de cada tipo; si no hay hábitos, un mensaje que explica cómo empezar | Se calcula (no se guarda) |
-| Hitos del cuidador | Tarjeta **Logros del cuidador** (desplegable) con 4 logros sin presión: Primer paso, Plan equilibrado, Cuidador informado y Espíritu Ayni. La regla pura `organizaElPlan()` define qué acciones cuentan para **Espíritu Ayni**: crear, agregar recomendación o cambiar activo sí cuentan; **eliminar ya no cuenta** (evita ganar el logro deslizando + Deshacer) | DataStore (progreso) y Room (planes) |
+| Hitos del cuidador | Tarjeta **Logros del cuidador** (desplegable) con 4 logros sin presión: Primer paso, Plan equilibrado, Cuidador informado y Espíritu Ayni. La regla pura `organizaElPlan()` define qué acciones cuentan para **Espíritu Ayni**: crear, agregar recomendación o cambiar activo sí cuentan; **eliminar ya no cuenta** (evita ganar el logro borrando y deshaciendo) | DataStore (progreso) y Room (planes) |
+| Sincronización con la nube | Botón **Traer de la nube** en el encabezado: descarga el plan y hábitos desde SQLite Cloud a Room, con aviso flotante en caso de éxito o fallo | Room, Retrofit y SQLite Cloud |
 
 ## Capturas de pantalla
 
@@ -35,6 +36,28 @@ Capturas tomadas sobre la app en ejecución:
 | --- | --- | --- |
 | ![Plan - Mis hábitos](capturas/plan_mis_habitos.png) | ![Plan - Recomendaciones](capturas/plan_recomendaciones.png) | ![Formulario Nuevo hábito](capturas/plan_nuevo_habito.png) |
 
+## Conexión con SQLite Cloud
+
+El Plan de hábitos es estrictamente **offline-first**: Room es la única fuente de verdad que alimenta la interfaz de usuario en todo momento. Cada cambio realizado localmente se copia de forma asíncrona a la nube llamando a Edge Functions mediante Retrofit, y un botón "Traer de la nube" permite sincronizar los datos remotos hacia Room. Si la conexión falla, el usuario no pierde nada ya que todo opera localmente en Room y solo se muestra un aviso flotante.
+
+### Edge Functions utilizadas
+
+| Nombre / Ruta | Método | Qué hace | Cuándo la llama la app |
+| --- | --- | --- | --- |
+| `habitos-de-plan` | GET | Devuelve la lista de filas de la tabla hábitos para un plan específico. | Al pulsar "Traer de la nube". |
+| `pasos-de-rutina` | GET | Devuelve la lista de pasos para un hábito de tipo rutina. | Al descargar hábitos al pulsar "Traer de la nube". |
+| `crear-habito` | POST | Inserta o reemplaza un hábito y sus pasos asociados (INSERT OR REPLACE). | Al agregar un nuevo hábito. |
+| `cambiar-activo` | POST | Actualiza el estado activo/inactivo de un hábito. | Al activar o desactivar un hábito. |
+| `eliminar-habito` | POST | Elimina un hábito y sus pasos asociados de la nube. | Al deslizar para eliminar un hábito. |
+| `guardar-plan` | POST | Guarda o asegura el plan de cuidados en la nube (INSERT OR IGNORE). | Al subir un hábito nuevo (si falla, se ignora y continúa). |
+
+### Autenticación y Seguridad
+- La clave API (`SQLITECLOUD_API_KEY`) y la URL base (`SQLITECLOUD_URL`) se configuran en el archivo local `local.properties` (excluido de control de versiones) y se inyectan en `BuildConfig` de manera segura.
+- Se utiliza un interceptor de OkHttpClient (`clienteNube`) que añade automáticamente el encabezado de autorización `Authorization: Bearer <clave>` a cada petición HTTP hacia la nube. Este interceptor está colocado después del interceptor de logging para evitar que la clave secreta aparezca en `Logcat`.
+
+### Comportamiento ante fallos
+- Si la red falla o el servidor responde con un error, la operación local en Room se completa con normalidad y se notifica al usuario mediante un aviso flotante (`avisoNube`: *"Guardado en el teléfono. No se pudo copiar a la nube"*), garantizando que la experiencia de usuario sea fluida y robusta sin pérdida de datos.
+
 ## Capas (MVVM)
 
 ```text
@@ -42,6 +65,7 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
  (Compose)    (StateFlow)    RecomendacionesRepository ──────┬▶ Room (recomendaciones_cache)
                    │                                         └▶ Retrofit (MyHealthfinder)
                    ├─▶ PersonasRepository (área 1) ───────────▶ Room (personas; solo lectura + siembra)
+                   ├─▶ NubePlanRepository ───────────────────▶ Retrofit (SQLite Cloud Edge Functions)
                    └─▶ PreferenciasPlanRepository (interfaz) ─▶ PreferenciasPlan ─▶ DataStore
                                                                 (persona seleccionada, mostrar inactivos,
                                                                  hitos, recomendaciones leídas y guardadas)
@@ -51,52 +75,46 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
 | --- | --- | --- |
 | Vista | `ui/habitos/PlanScreen.kt`, `HabitoComponentes.kt`, `FormularioHabitoScreen.kt`, `DetalleRecomendacionScreen.kt`, `ColoresPlan.kt` | Dibuja el `PlanUiState` y avisa al ViewModel con callbacks. La lista, el formulario y el detalle se alternan con variables de estado (sin librería de navegación). `PlanContenido` no depende del ViewModel y tiene vista previa. |
 | Lógica pura de UI | `ui/habitos/FormularioHabito.kt`, `EncabezadoAdaptable.kt`, `HitosYResumen.kt`, `PersonaDelPlan.kt`, `HabitoEliminado.kt` | `construirHabito()` y `datosDesdeRecomendacion()`; `debeAchicarse()` para el encabezado adaptable; `calcularHitos()`, `organizaElPlan()`, `construirResumenPlan()` y `elegirRecomendacionDelDia()`; `aPersonaDelPlan()`; `HabitoEliminado` para deshacer en memoria. |
-| ViewModel | `ui/habitos/PlanViewModel.kt`, `ui/habitos/PlanUiState.kt` | Combina Room, DataStore y el estado de carga en un `StateFlow` (`combine` + `stateIn`). El detalle de una recomendación va en otro `StateFlow` (`EstadoDetalle`: cargando, listo o error). Recibe interfaces por constructor (`HabitosRepository`, `RecomendacionesRepository`, `PreferenciasPlanRepository`, `PersonasRepository`) y se crea con `PlanViewModel.Factory`. |
-| Repositorios | `data/HabitosRepository.kt` + `Impl`, `data/RecomendacionesRepository.kt` + `Impl` | Interfaz + implementación (SOLID, D). `HabitosRepositoryImpl.agregarHabito()` usa el método `@Transaction` de `HabitoDao` (`insertarHabitoConPasos`). Recomendaciones **cache-first**: la pantalla lee de Room y la API solo actualiza Room. |
-| Mapeadores | `data/MapeadoresHabitos.kt` | Convierten DTO ↔ entidad ↔ modelo (`aEntidad()`, `aModelo()`, `crearPlanPara()`). |
-| Remoto (Retrofit) | `data/remote/MyHealthfinderApiService.kt`, `data/remote/dto/TemasDtos.kt`, `data/remote/dto/DetalleTemaDtos.kt`, `data/remote/RetrofitClient.kt` | `GET itemlist.json?Type=topic&Lang=es` (lista) y `GET topicsearch.json?TopicId={id}&Lang=es` (detalle). Errores con `util/Resultado` y `util/llamarApi`; el HTML se limpia con `util/quitarEtiquetasHtml`. |
-| Local (Room) | `data/local/AppDatabase.kt`, `data/local/entity/*`, `data/local/dao/PlanDao.kt`, `HabitoDao.kt`, `RecomendacionDao.kt` | `cuidados.db` **v5** con 8 tablas: `planes_cuidado`, `habitos`, `pasos_rutina` (v1, área 2); `recomendaciones_cache` (v2, área 2, `MIGRACION_1_2`); `personas` y `contactos_emergencia` (v3, área 1, `MIGRACION_2_3`); `medicamentos_cache` (v4, área 3, `MIGRACION_3_4`); `medicamentos_guardados` (v5, área 3, `MIGRACION_4_5`). `HabitoDao` incluye `@Transaction insertarHabitoConPasos()`. |
-| Preferencias (DataStore) | `data/datastore/PreferenciasPlanRepository.kt`, `PreferenciasPlan.kt` | Interfaz + implementación sobre DataStore Preferences. Recuerda la persona seleccionada, si se muestran los inactivos, el progreso de los hitos y las recomendaciones leídas y guardadas. |
-| Modelo | `model/Habito.kt`, `model/PlanCuidado.kt`, `model/Programacion.kt`, `model/Recomendacion.kt`, `model/DetalleRecomendacion.kt` | Clases del diagrama. `Habito` es sellada (rutina, medición, seguimiento; medicamento es del área 3). |
+| ViewModel | `ui/habitos/PlanViewModel.kt`, `ui/habitos/PlanUiState.kt` | Combina Room, DataStore y el estado de carga en un `StateFlow` (`combine` + `stateIn`). El detalle de una recomendación va en otro `StateFlow` (`EstadoDetalle`: cargando, listo o error). Recibe interfaces por constructor y se crea con `PlanViewModel.Factory`. |
+| Repositorios | `data/HabitosRepository.kt` + `Impl`, `data/RecomendacionesRepository.kt` + `Impl`, `data/NubePlanRepository.kt` + `Impl` | Interfaz + implementación (SOLID, D). `HabitosRepositoryImpl.agregarHabito()` usa el método `@Transaction` de `HabitoDao` (`insertarHabitoConPasos`). `NubePlanRepositoryImpl` sincroniza con SQLite Cloud mediante Retrofit. |
+| Mapeadores | `data/MapeadoresHabitos.kt` | Convierten DTO ↔ entidad ↔ modelo (`aEntidad()`, `aModelo()`, `aCuerpoNube()`, `crearPlanPara()`). |
+| Remoto (Retrofit) | `data/remote/MyHealthfinderApiService.kt`, `data/remote/PlanNubeApiService.kt`, `data/remote/dto/*`, `data/remote/RetrofitClient.kt` | Llamadas a MyHealthfinder y a las Edge Functions de SQLite Cloud (con `clienteNube` y autenticación Bearer). Errores con `util/Resultado` y `util/llamarApi`. |
+| Local (Room) | `data/local/AppDatabase.kt`, `data/local/entity/*`, `data/local/dao/PlanDao.kt`, `HabitoDao.kt`, `RecomendacionDao.kt` | `cuidados.db` **v5** con 8 tablas. `HabitoDao` incluye `@Transaction insertarHabitoConPasos()`. |
+| Preferencias (DataStore) | `data/datastore/PreferenciasPlanRepository.kt`, `PreferenciasPlan.kt` | Interfaz + implementación sobre DataStore Preferences. |
+| Modelo | `model/Habito.kt`, `model/PlanCuidado.kt`, `model/Programacion.kt`, `model/Recomendacion.kt`, `model/DetalleRecomendacion.kt` | Clases del diagrama. |
 | Datos de ejemplo | `data/DatosHabitos.kt` | Se guardan en Room la primera vez que se abre la app (`sembrarSiVacio`). |
 
 ## Decisiones de diseño
 
 - **Una sola tabla para la clase sellada `Habito`** ("tabla única con columna tipo"): la columna `tipo` dice si es RUTINA, MEDICION o SEGUIMIENTO; las columnas propias de cada tipo quedan en `null` en los demás. Los pasos de las rutinas van en `pasos_rutina`.
-- **Inserción atómica con `@Transaction`:** `HabitoDao.insertarHabitoConPasos()` guarda la fila de `habitos` y las filas de `pasos_rutina` en una única transacción. Si falla la inserción de los pasos, Room revierte también el hábito; así al crear o al pulsar "Deshacer" nunca queda una rutina sin pasos.
-- **Un único flujo para crear y agregar recomendación:** se eliminó `agregarDesdeRecomendacion()` de `HabitosRepository` porque ahora las recomendaciones abren el formulario prellenado (`datosDesdeRecomendacion`) y se guardan por `PlanViewModel.agregarHabito(..., desdeRecomendacion = true)`.
-- **Interfaz `PreferenciasPlanRepository`:** desacopla `PlanViewModel` de DataStore (`PreferenciasPlan`), completando la inversión de dependencias en todas sus dependencias para poder probar el ViewModel solo con fakes en memoria.
-- **Regla pura para "Espíritu Ayni" (`organizaElPlan`):** al pasar a borrado con Snackbar "Deshacer", eliminar un hábito dejó de sumar progreso en `personasOrganizadasIds` para evitar ganar el logro borrando y deshaciendo.
-- **`HabitoMedicamento` no se guarda aquí:** es del área 3. `Habito.aEntidad()` devuelve `null` para él y al guardar se usa `mapNotNull`.
-- **Fechas y horas como texto ISO** (`"2026-12-03"`, `"09:00"`), sin TypeConverters.
-- **Room vs. DataStore:** Room guarda datos (tablas); DataStore guarda preferencias pequeñas (clave-valor).
-- **Migraciones:** cada tabla nueva sube la versión con su `MIGRACION_X_Y`. Ver [`BASE_COMPARTIDA.md`](BASE_COMPARTIDA.md).
-- **El detalle de una recomendación no se guarda:** es texto largo que cambia en la fuente; se pide en línea cada vez (sin tabla ni migración nueva).
+- **Inserción atómica con `@Transaction`:** `HabitoDao.insertarHabitoConPasos()` guarda la fila de `habitos` y las filas de `pasos_rutina` en una única transacción.
+- **Offline-First con Sincronización en la Nube:** Room es la única fuente de verdad para la UI. Los cambios se replican en la nube asíncronamente; si falla, no se pierde nada y se muestra un aviso flotante. El botón "Traer de la nube" permite restaurar/descargar desde SQLite Cloud.
+- **Regla pura para "Espíritu Ayni" (`organizaElPlan`):** al pasar a borrado con Snackbar "Deshacer", eliminar un hábito dejó de sumar progreso en `personasOrganizadasIds`.
 
 ## Pruebas
 
 ### Pruebas unitarias (`app/src/test`)
 
-Usan JUnit y `kotlinx-coroutines-test` (`Dispatchers.setMain` en `PlanViewModelTest`), con implementaciones falsas en memoria. En el proyecto completo hay **63 pruebas unitarias en 16 archivos** (59 de área 2 y utilidades compartidas, 3 de área 4 y 1 de plantilla):
+Usan JUnit y `kotlinx-coroutines-test` (`Dispatchers.setMain` en `PlanViewModelTest`), con implementaciones falsas en memoria. En el proyecto completo hay **68 pruebas unitarias en 16 archivos** (64 de área 2 y utilidades compartidas, 3 de área 4 y 1 de plantilla):
 
 | Archivo | Pruebas | Qué prueba |
 | --- | ---: | --- |
 | `data/HabitosRepositoryImplTest.kt` | 3 | Con DAO falso, `agregarHabito()` llama una sola vez a `@Transaction insertarHabitoConPasos` para rutina con pasos y medición, e ignora `HabitoMedicamento` |
-| `data/MapeadoresHabitosTest.kt` | 6 | Ida y vuelta `Habito` → `HabitoEntity` → `Habito` (rutina con pasos, medición, seguimiento); medicamento → `null`; `TemaDto` → `RecomendacionEntity` con `trim()` |
-| `data/PlanNuevoTest.kt` | 3 | Nombre del plan nuevo ("Plan de <primer nombre>" o texto general) y plan vacío unido a la persona |
-| `data/RecomendacionesRepositoryImplTest.kt` | 3 | Buscador con un DAO falso en memoria: quita espacios, texto en blanco devuelve todas ordenadas, sin coincidencias devuelve lista vacía |
+| `data/MapeadoresHabitosTest.kt` | 7 | Ida y vuelta `Habito` → `HabitoEntity` → `Habito` (rutina con pasos, medición, seguimiento), DTO nube y cuerpo nube; medicamento → `null`; `TemaDto` → `RecomendacionEntity` con `trim()` |
+| `data/PlanNuevoTest.kt` | 3 | Nombre del plan nuevo y plan vacío unido a la persona |
+| `data/RecomendacionesRepositoryImplTest.kt` | 3 | Buscador con un DAO falso en memoria |
 | `model/HabitoTest.kt` | 7 | `validar()` y `aceptaValor()` de cada tipo |
 | `model/ProgramacionTest.kt` | 7 | `ocurrenciasEn()` para cada frecuencia y `descripcion()` |
-| `ui/habitos/DatosDesdeRecomendacionTest.kt` | 2 | Prellenado del formulario desde una recomendación (`datosDesdeRecomendacion`) |
-| `ui/habitos/EncabezadoAdaptableTest.kt` | 3 | `debeAchicarse()` evita el rebote en listas cortas y exige desplazamiento mínimo |
-| `ui/habitos/HitosYResumenTest.kt` | 8 | `calcularHitos()`, `organizaElPlan()` (eliminar no cuenta), `construirResumenPlan()` y `elegirRecomendacionDelDia()` |
-| `ui/habitos/PersonaDelPlanTest.kt` | 4 | `aPersonaDelPlan()`: solo personas cuidadas y nombres de quienes las cuidan |
-| `ui/habitos/PlantillasHabitoTest.kt` | 1 | Todas las plantillas rápidas pasan la validación sin errores |
-| `ui/habitos/PlanViewModelTest.kt` | 5 | Con fakes de los 4 repositorios/preferencias: cambio de persona en `uiState`, `agregarHabito(desdeRecomendacion = true)` para "Cuidador informado", `eliminarHabito` + `deshacerEliminacion` con mismo `id` y pasos, error de API conservando caché, y que eliminar no cuenta para "Espíritu Ayni" |
-| `util/LlamarApiTest.kt` | 5 | `llamarApi` con `IOException`, `HttpException` y `JsonParseException`; relanza `CancellationException` |
-| `util/TextoHtmlTest.kt` | 2 | `quitarEtiquetasHtml()` con listas, enlaces y entidades |
+| `ui/habitos/DatosDesdeRecomendacionTest.kt` | 2 | Prellenado del formulario desde una recomendación |
+| `ui/habitos/EncabezadoAdaptableTest.kt` | 3 | `debeAchicarse()` evita el rebote en listas cortas |
+| `ui/habitos/HitosYResumenTest.kt` | 8 | `calcularHitos()`, `organizaElPlan()`, `construirResumenPlan()` y `elegirRecomendacionDelDia()` |
+| `ui/habitos/PersonaDelPlanTest.kt` | 4 | `aPersonaDelPlan()` |
+| `ui/habitos/PlantillasHabitoTest.kt` | 1 | Plantillas rápidas pasan la validación sin errores |
+| `ui/habitos/PlanViewModelTest.kt` | 9 | Con fakes de los 4 repositorios/preferencias, incluyendo pruebas para `agregarHabito` con éxito y fallo de nube, `eliminarHabito` y deshacer sincronizado, y `traerDeLaNube` |
+| `util/LlamarApiTest.kt` | 5 | `llamarApi` con errores y cancelación |
+| `util/TextoHtmlTest.kt` | 2 | `quitarEtiquetasHtml()` |
 | `data/DatosAgendaTest.kt` (área 4) | 3 | Generación de eventos de agenda del día |
-| `ExampleUnitTest.kt` (plantilla) | 1 | Prueba de ejemplo de la plantilla de Android Studio |
+| `ExampleUnitTest.kt` (plantilla) | 1 | Prueba de ejemplo |
 
 ### Pruebas instrumentadas (`app/src/androidTest`)
 
@@ -104,12 +122,11 @@ Se ejecutan en dispositivo/emulador con Room en memoria. Hay **5 pruebas instrum
 
 | Archivo | Pruebas | Qué prueba |
 | --- | ---: | --- |
-| `data/local/HabitoDaoTransaccionTest.kt` | 2 | `@Transaction insertarHabitoConPasos`: revierte también el hábito si falla un paso por FK inválida, y guarda hábito + pasos cuando son válidos |
+| `data/local/HabitoDaoTransaccionTest.kt` | 2 | `@Transaction insertarHabitoConPasos` |
 | `data/local/AgendaDatabaseTest.kt` (área 4) | 2 | Observación reactiva entre Plan y Hoy, y persistencia de mediciones |
 | `ExampleInstrumentedTest.kt` (plantilla) | 1 | Contexto de la aplicación |
 
 Para correrlas:
 
-- **Pruebas unitarias:** `./gradlew testDebugUnitTest` (en Windows: `gradlew.bat testDebugUnitTest`). Reporte en `app/build/reports/tests/testDebugUnitTest/index.html`.
+- **Pruebas unitarias:** `./gradlew testDebugUnitTest` (en Windows: `gradlew.bat testDebugUnitTest`).
 - **Pruebas instrumentadas:** `./gradlew connectedDebugAndroidTest` (en Windows: `gradlew.bat connectedDebugAndroidTest`).
-- **Android Studio:** clic derecho en `app/src/test` o `app/src/androidTest` → **Run 'Tests in ...'**.
