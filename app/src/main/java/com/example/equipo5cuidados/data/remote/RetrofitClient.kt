@@ -5,6 +5,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
+import com.example.equipo5cuidados.BuildConfig
 
 /**
  * Punto único para crear los servicios de Retrofit de todas las áreas.
@@ -40,12 +41,30 @@ object RetrofitClient {
             .build()
     }
 
-    private fun crearRetrofit(urlBase: String): Retrofit =
+    private fun crearRetrofit(urlBase: String, client: OkHttpClient = clienteHttp): Retrofit =
         Retrofit.Builder()
             .baseUrl(urlBase)
-            .client(clienteHttp)
+            .client(client)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
+
+    /** Cliente HTTP específico para SQLite Cloud: incluye autenticación Bearer en los encabezados (añadido después del interceptor de registro para no filtrar la clave en Logcat). */
+    private val clienteNube: OkHttpClient by lazy {
+        clienteHttp.newBuilder()
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("Authorization", "Bearer ${BuildConfig.SQLITECLOUD_API_KEY}")
+                    .build()
+                chain.proceed(request)
+            }
+            .build()
+    }
+
+    /**
+     * Crea un servicio Retrofit para SQLite Cloud utilizando [clienteNube] y [BuildConfig.SQLITECLOUD_URL].
+     */
+    fun <T> servicioNube(clase: Class<T>): T =
+        crearRetrofit(BuildConfig.SQLITECLOUD_URL, clienteNube).create(clase)
 
     /** Servicio de MyHealthfinder (área 2): temas de salud preventiva en español. */
     val myHealthfinderApi: MyHealthfinderApiService by lazy {
