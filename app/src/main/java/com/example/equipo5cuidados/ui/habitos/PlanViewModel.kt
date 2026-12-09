@@ -266,6 +266,14 @@ class PlanViewModel(
     /**
      * Guarda un [habito] nuevo (ya validado por el formulario) en el plan de la persona seleccionada.
      * Si la persona todavía no tiene plan, primero se crea.
+     *
+     * Las recomendaciones ya no se guardan directo: abren el mismo formulario ya lleno
+     * ([datosDesdeRecomendacion]). Por eso este es el único punto de guardado, y [desdeRecomendacion]
+     * solo decide qué hito avanza:
+     * - `true`: "Cuidador informado" (agregó una recomendación al plan);
+     * - `false`: "Primer paso" (creó un hábito desde cero).
+     *
+     * Además se copia en la nube; si eso falla, el hábito queda en el teléfono y solo se avisa.
      */
     fun agregarHabito(habito: Habito, desdeRecomendacion: Boolean = false) {
         val persona = uiState.value.personaActual ?: return
@@ -311,6 +319,13 @@ class PlanViewModel(
      * Borra el [habito] sin pedir confirmación: en su lugar, la pantalla muestra una Snackbar
      * con "Deshacer". Antes de borrar se guarda en memoria el hábito completo (con sus pasos)
      * y el id de su plan, que es lo que hace falta para volver a guardarlo igual.
+     *
+     * Solo se recuerda el último: si se borra otro, el anterior ya no se puede recuperar.
+     *
+     * Borrar no avanza ningún hito: `organizaElPlan(ELIMINAR_HABITO)` es false (si contara,
+     * deslizar + "Deshacer" ganaría "Espíritu Ayni" sin organizar nada).
+     *
+     * Además se borra en la nube; si eso falla, el borrado en el teléfono se mantiene y solo se avisa.
      */
     fun eliminarHabito(habito: Habito) {
         val planId = uiState.value.planes
@@ -324,6 +339,10 @@ class PlanViewModel(
 
     /**
      * Vuelve a guardar el último hábito borrado, con el **mismo id** y sus pasos.
+     * No hace falta cambiar el repositorio: `agregarHabito` guarda con REPLACE, así que
+     * reinsertar la misma fila deja el hábito exactamente como estaba.
+     *
+     * Además se vuelve a copiar en la nube; si eso falla, queda restaurado en el teléfono y solo se avisa.
      */
     fun deshacerEliminacion() {
         val eliminado = _ultimoEliminado.value ?: return
@@ -331,6 +350,7 @@ class PlanViewModel(
         _restauraciones.update { it + 1 }
         val borrado = trabajoEliminar
         viewModelScope.launch {
+            // Si el usuario toca Deshacer muy rápido, primero termina el borrado y luego se restaura.
             borrado?.join()
             habitosRepositorio.agregarHabito(eliminado.planId, eliminado.habito)
             val personaId = uiState.value.planes.find { it.id == eliminado.planId }?.personaId
@@ -348,6 +368,10 @@ class PlanViewModel(
 
     /**
      * Descarga las recomendaciones de la API y actualiza la caché.
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     * Si falla, guarda el mensaje en `error`; la caché anterior se sigue viendo.
+     *
+     * Las recomendaciones no se copian en la nube: son solo una caché de MyHealthfinder.
      */
     fun actualizarRecomendaciones() {
         if (cargando.value) return
@@ -363,7 +387,11 @@ class PlanViewModel(
     companion object {
         /**
          * Fábrica del ViewModel: arma los repositorios reales con Room y Retrofit,
-         * las preferencias con DataStore y el `PersonasRepository` del área 1.
+         * las preferencias con DataStore y el `PersonasRepository` del área 1
+         * (se crea una sola vez; se usa para observar las personas y para la siembra inicial).
+         * Uso en la pantalla: `viewModel(factory = PlanViewModel.Factory)`.
+         *
+         * Además arma [NubePlanRepositoryImpl] para copiar el plan en la nube; si la nube falla, solo se avisa.
          */
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
