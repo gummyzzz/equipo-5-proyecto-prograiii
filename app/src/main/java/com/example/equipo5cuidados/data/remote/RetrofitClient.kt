@@ -1,5 +1,6 @@
 package com.example.equipo5cuidados.data.remote
 
+import com.example.equipo5cuidados.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -44,6 +45,9 @@ object RetrofitClient {
             .client(clienteHttp)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
+
+    /** Crea un [Retrofit] con la [urlBase] dada (Edge Functions de SQLite Cloud). */
+    fun <T> servicioNube(clase: Class<T>): T = crearRetrofit(BuildConfig.SQLITECLOUD_URL).create(clase)
 
     // Aquí cada área agrega su servicio `by lazy`.
 

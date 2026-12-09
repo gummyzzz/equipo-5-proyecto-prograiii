@@ -35,7 +35,9 @@ data class PersonasUiState(
     val personaSeleccionadaParaPin: Persona? = null,
     val mostrarDialogoRegistro: Boolean = false,
     val mostrarDialogoIa: Boolean = false,
-    val tipoIa: TipoIa = TipoIa.RESUMEN
+    val tipoIa: TipoIa = TipoIa.RESUMEN,
+    val cargandoNube: Boolean = false,
+    val mensajeNube: String? = null
 )
 
 class PersonasViewModel(
@@ -57,6 +59,8 @@ class PersonasViewModel(
     private val _mostrarDialogoRegistro = MutableStateFlow(false)
     private val _mostrarDialogoIa = MutableStateFlow(false)
     private val _tipoIa = MutableStateFlow(TipoIa.RESUMEN)
+    private val _cargandoNube = MutableStateFlow(false)
+    private val _mensajeNube = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<PersonasUiState> = combine(
         repository.observarPersonas(),
@@ -69,7 +73,9 @@ class PersonasViewModel(
         _personaSeleccionadaParaPin,
         _mostrarDialogoRegistro,
         _mostrarDialogoIa,
-        _tipoIa
+        _tipoIa,
+        _cargandoNube,
+        _mensajeNube
     ) { flows ->
         @Suppress("UNCHECKED_CAST")
         val personas = flows[0] as List<Persona>
@@ -83,6 +89,8 @@ class PersonasViewModel(
         val mostrarReg = flows[8] as Boolean
         val mostrarIa = flows[9] as Boolean
         val tipoIa = flows[10] as TipoIa
+        val cargandoNube = flows[11] as Boolean
+        val mensajeNube = flows[12] as String?
 
         PersonasUiState(
             personas = personas,
@@ -95,7 +103,9 @@ class PersonasViewModel(
             personaSeleccionadaParaPin = personaSelPin,
             mostrarDialogoRegistro = mostrarReg,
             mostrarDialogoIa = mostrarIa,
-            tipoIa = tipoIa
+            tipoIa = tipoIa,
+            cargandoNube = cargandoNube,
+            mensajeNube = mensajeNube
         )
     }.stateIn(
         scope = viewModelScope,
@@ -174,6 +184,22 @@ class PersonasViewModel(
             }
             _cargandoIa.value = false
         }
+    }
+
+    fun traerDeLaNube() {
+        viewModelScope.launch {
+            _cargandoNube.value = true
+            _mensajeNube.value = null
+            when (val resultado = repository.traerDeLaNube()) {
+                is Resultado.Exito -> _mensajeNube.value = "Datos sincronizados correctamente desde la nube."
+                is Resultado.Error -> _mensajeNube.value = resultado.mensaje
+            }
+            _cargandoNube.value = false
+        }
+    }
+
+    fun limpiarMensajeNube() {
+        _mensajeNube.value = null
     }
 
     companion object {
