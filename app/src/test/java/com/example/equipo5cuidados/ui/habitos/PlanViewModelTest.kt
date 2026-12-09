@@ -598,4 +598,31 @@ class PlanViewModelTest {
         advanceUntilIdle()
         assertEquals(2, fakeNube.descargas)
     }
+
+    @Test
+    fun traerDeLaNube_conHabitoInvalido_avisaYNoCambiaRoom() = runTest(dispatcher) {
+        val rutinaLocal = rutinaConPasos(id = 102L)
+        val plan = PlanCuidado(1L, 1L, "Plan de Rosa", LocalDate.of(2026, 12, 1), listOf(rutinaLocal))
+        val api = NubePlanRepositoryImplTest.FakePlanNubeApi(
+            habitos = listOf(
+                NubePlanRepositoryImplTest.habitoNube(id = 102L),
+                NubePlanRepositoryImplTest.habitoNube(id = 103L, tipo = "OTRO")
+            )
+        )
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(listOf(plan)),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = NubePlanRepositoryImpl(api, NubePlanRepositoryImplTest.FakePlanDao())
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.traerDeLaNube()
+        advanceUntilIdle()
+
+        assertEquals(listOf(rutinaLocal), viewModel.uiState.value.planSeleccionado?.habitos)
+        assertEquals("Los datos de la nube no son válidos.", viewModel.avisoNube.value)
+    }
 }

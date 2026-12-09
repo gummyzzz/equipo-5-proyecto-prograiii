@@ -122,4 +122,14 @@ class NubePlanRepositoryImplTest {
 
         assertTrue(resultado is Resultado.Error)
     }
+
+    @Test
+    fun descargarHabitos_conTipoDesconocido_devuelveErrorSinCerrarLaApp() = runBlocking {
+        val api = FakePlanNubeApi(habitos = listOf(habitoNube(id = 103L, tipo = "OTRO")))
+        val repositorio = NubePlanRepositoryImpl(api, FakePlanDao())
+
+        val resultado = repositorio.descargarHabitos(1L)
+
+        assertEquals(Resultado.Error("Los datos de la nube no son válidos."), resultado)
+    }
 }
