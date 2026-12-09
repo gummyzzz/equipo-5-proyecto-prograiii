@@ -57,6 +57,7 @@ El Plan de hábitos es estrictamente **offline-first**: Room es la única fuente
 
 ### Comportamiento ante fallos
 - Si la red falla o el servidor responde con un error, la operación local en Room se completa con normalidad y se notifica al usuario mediante un aviso flotante (`avisoNube`: *"Guardado en el teléfono. No se pudo copiar a la nube"*), garantizando que la experiencia de usuario sea fluida y robusta sin pérdida de datos.
+- Si la descarga de "Traer de la nube" falla a la mitad (por ejemplo, fallan los pasos de una rutina o llega un hábito con un tipo desconocido), no se toca lo que hay en el teléfono: no se guarda nada en Room y solo se muestra el aviso.
 
 ## Capas (MVVM)
 
@@ -95,12 +96,13 @@ PlanScreen ─▶ PlanViewModel ─▶ HabitosRepository ───────�
 
 ### Pruebas unitarias (`app/src/test`)
 
-Usan JUnit y `kotlinx-coroutines-test` (`Dispatchers.setMain` en `PlanViewModelTest`), con implementaciones falsas en memoria. En el proyecto completo hay **68 pruebas unitarias en 16 archivos** (64 de área 2 y utilidades compartidas, 3 de área 4 y 1 de plantilla):
+Usan JUnit y `kotlinx-coroutines-test` (`Dispatchers.setMain` en `PlanViewModelTest`), con implementaciones falsas en memoria. En el proyecto completo hay **74 pruebas unitarias en 17 archivos** (70 de área 2 y utilidades compartidas, 3 de área 4 y 1 de plantilla):
 
 | Archivo | Pruebas | Qué prueba |
 | --- | ---: | --- |
 | `data/HabitosRepositoryImplTest.kt` | 3 | Con DAO falso, `agregarHabito()` llama una sola vez a `@Transaction insertarHabitoConPasos` para rutina con pasos y medición, e ignora `HabitoMedicamento` |
 | `data/MapeadoresHabitosTest.kt` | 7 | Ida y vuelta `Habito` → `HabitoEntity` → `Habito` (rutina con pasos, medición, seguimiento), DTO nube y cuerpo nube; medicamento → `null`; `TemaDto` → `RecomendacionEntity` con `trim()` |
+| `data/NubePlanRepositoryImplTest.kt` | 3 | Con API de la nube y DAO falsos: descarga una rutina con sus pasos; si fallan los pasos, falla toda la descarga; un tipo desconocido devuelve error sin cerrar la app |
 | `data/PlanNuevoTest.kt` | 3 | Nombre del plan nuevo y plan vacío unido a la persona |
 | `data/RecomendacionesRepositoryImplTest.kt` | 3 | Buscador con un DAO falso en memoria |
 | `model/HabitoTest.kt` | 7 | `validar()` y `aceptaValor()` de cada tipo |
@@ -110,7 +112,7 @@ Usan JUnit y `kotlinx-coroutines-test` (`Dispatchers.setMain` en `PlanViewModelT
 | `ui/habitos/HitosYResumenTest.kt` | 8 | `calcularHitos()`, `organizaElPlan()`, `construirResumenPlan()` y `elegirRecomendacionDelDia()` |
 | `ui/habitos/PersonaDelPlanTest.kt` | 4 | `aPersonaDelPlan()` |
 | `ui/habitos/PlantillasHabitoTest.kt` | 1 | Plantillas rápidas pasan la validación sin errores |
-| `ui/habitos/PlanViewModelTest.kt` | 9 | Con fakes de los 4 repositorios/preferencias, incluyendo pruebas para `agregarHabito` con éxito y fallo de nube, `eliminarHabito` y deshacer sincronizado, y `traerDeLaNube` |
+| `ui/habitos/PlanViewModelTest.kt` | 12 | Con fakes de los 5 repositorios/preferencias, incluyendo pruebas para `agregarHabito` con éxito y fallo de nube, `eliminarHabito` y deshacer sincronizado, y `traerDeLaNube` (guarda en Room, no borra pasos locales si falla, avisa si llega un hábito inválido y no descarga dos veces) |
 | `util/LlamarApiTest.kt` | 5 | `llamarApi` con errores y cancelación |
 | `util/TextoHtmlTest.kt` | 2 | `quitarEtiquetasHtml()` |
 | `data/DatosAgendaTest.kt` (área 4) | 3 | Generación de eventos de agenda del día |
