@@ -108,22 +108,37 @@ class PlanViewModel(
         }
     }
 
-    /** Descarga los hábitos desde la nube y los guarda en Room. */
+    /** `true` mientras [traerDeLaNube] está descargando. */
+    private val descargandoNube = MutableStateFlow(false)
+
+    /**
+     * Descarga los hábitos desde la nube y los guarda en Room.
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     * Solo guarda si la descarga salió completa; si falla, no toca lo que hay en el teléfono
+     * y deja el mensaje en [avisoNube].
+     */
     fun traerDeLaNube() {
+        if (descargandoNube.value) return
         val persona = uiState.value.personaActual ?: return
+        // Se marca antes de lanzar la corrutina para que un segundo toque inmediato ya lo vea.
+        descargandoNube.value = true
         viewModelScope.launch {
-            val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
-            when (val resultado = nube.descargarHabitos(planId)) {
-                is Resultado.Exito -> {
-                    val habitosDescargados = resultado.datos
-                    for (h in habitosDescargados) {
-                        habitosRepositorio.agregarHabito(planId, h)
+            try {
+                val planId = habitosRepositorio.obtenerOCrearPlan(persona.id, persona.nombre)
+                when (val resultado = nube.descargarHabitos(planId)) {
+                    is Resultado.Exito -> {
+                        val habitosDescargados = resultado.datos
+                        for (h in habitosDescargados) {
+                            habitosRepositorio.agregarHabito(planId, h)
+                        }
+                        _avisoNube.value = "Se trajeron ${habitosDescargados.size} hábitos de la nube."
                     }
-                    _avisoNube.value = "Se trajeron ${habitosDescargados.size} hábitos de la nube."
+                    is Resultado.Error -> {
+                        _avisoNube.value = resultado.mensaje
+                    }
                 }
-                is Resultado.Error -> {
-                    _avisoNube.value = resultado.mensaje
-                }
+            } finally {
+                descargandoNube.value = false
             }
         }
     }

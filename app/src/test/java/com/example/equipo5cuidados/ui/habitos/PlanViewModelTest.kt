@@ -20,6 +20,7 @@ import com.example.equipo5cuidados.model.PlanCuidado
 import com.example.equipo5cuidados.model.Programacion
 import com.example.equipo5cuidados.model.Recomendacion
 import com.example.equipo5cuidados.util.Resultado
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -124,8 +125,11 @@ class PlanViewModelTest {
         var debeFallar: Boolean = false,
         val habitosSubidos: MutableList<Habito> = mutableListOf(),
         val habitosEliminados: MutableList<Long> = mutableListOf(),
-        var habitosParaDescargar: List<Habito> = emptyList()
+        var habitosParaDescargar: List<Habito> = emptyList(),
+        /** Si no es null, cada descarga espera a que la prueba la complete. */
+        var puertaDescarga: CompletableDeferred<Unit>? = null
     ) : NubePlanRepository {
+        var descargas = 0
         override suspend fun subirHabito(personaId: Long, planId: Long, habito: Habito): Resultado<Unit> {
             if (debeFallar) return Resultado.Error("Error de red")
             habitosSubidos.add(habito)
@@ -144,6 +148,8 @@ class PlanViewModelTest {
         }
 
         override suspend fun descargarHabitos(planId: Long): Resultado<List<Habito>> {
+            descargas++
+            puertaDescarga?.await()
             if (debeFallar) return Resultado.Error("Error de red")
             return Resultado.Exito(habitosParaDescargar)
         }
@@ -559,5 +565,37 @@ class PlanViewModelTest {
         val rutina = viewModel.uiState.value.planSeleccionado?.habitos?.single() as HabitoRutina
         assertEquals(rutinaLocal.pasos, rutina.pasos)
         assertEquals("Sin conexión. Revisa tu internet e inténtalo de nuevo.", viewModel.avisoNube.value)
+    }
+
+    @Test
+    fun traerDeLaNube_llamadoDosVeces_descargaUnaSolaVez() = runTest(dispatcher) {
+        val puerta = CompletableDeferred<Unit>()
+        val fakeNube = FakeNubePlanRepository(
+            habitosParaDescargar = listOf(rutinaConPasos(555L)),
+            puertaDescarga = puerta
+        )
+        val viewModel = PlanViewModel(
+            habitosRepositorio = FakeHabitosRepository(),
+            recomendacionesRepositorio = FakeRecomendacionesRepository(),
+            preferencias = FakePreferenciasPlan(personaInicial = 1L),
+            personasRepositorio = FakePersonasRepository(),
+            nube = fakeNube
+        )
+        activarUiState(viewModel)
+        advanceUntilIdle()
+
+        viewModel.traerDeLaNube()
+        viewModel.traerDeLaNube()
+        advanceUntilIdle()
+        puerta.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, fakeNube.descargas)
+        assertEquals(1, viewModel.uiState.value.planSeleccionado?.habitos?.size)
+
+        // Cuando termina, se puede volver a descargar.
+        viewModel.traerDeLaNube()
+        advanceUntilIdle()
+        assertEquals(2, fakeNube.descargas)
     }
 }
