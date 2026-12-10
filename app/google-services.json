@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "200320474476",
+    "project_id": "ayni-equipo5",
+    "storage_bucket": "ayni-equipo5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:200320474476:android:321fd6784756204ab92749",
+        "android_client_info": {
+          "package_name": "com.example.equipo5cuidados"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtAg7monN1YAosBOjlIHanW-sJpH37CGQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
