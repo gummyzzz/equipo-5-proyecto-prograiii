@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -252,22 +253,27 @@ fun MedicamentosScreen(
             }
 
             item {
-                Row(
+                // El título va en su propia línea y los botones debajo: en una sola fila
+                // los botones dejaban al título sin ancho y salía letra por letra.
+                Text(
+                    text = if (uiState.soloStockBajo) {
+                        "Con stock bajo (${listaVisible.size})"
+                    } else {
+                        "Mis medicamentos (${listaVisible.size})"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            item {
+                // FlowRow baja los botones a otra línea si no caben (pantallas angostas o letra grande).
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = if (uiState.soloStockBajo) {
-                            "Con stock bajo (${listaVisible.size})"
-                        } else {
-                            "Mis medicamentos (${listaVisible.size})"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
                     OutlinedButton(
                         onClick = viewModel::alternarSoloStockBajo,
                         modifier = Modifier.heightIn(min = ALTURA_MINIMA_ACCESIBLE_DP.dp)
