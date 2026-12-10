@@ -20,3 +20,8 @@ local.properties
 # Archivos personales de trabajo con IA (no se suben)
 docs/prompts_area2.md
 AGENTS.md
+
+# Llaves de firma y sus contraseñas: NUNCA se suben
+keystore.properties
+*.jks
+*.keystore

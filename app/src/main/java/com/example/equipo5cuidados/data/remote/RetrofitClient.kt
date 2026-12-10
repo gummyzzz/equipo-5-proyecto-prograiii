@@ -31,7 +31,10 @@ object RetrofitClient {
     /** Cliente HTTP compartido: registro de peticiones y tiempos de espera. */
     private val clienteHttp: OkHttpClient by lazy {
         val registro = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            // En la versión release no se registran los cuerpos: pueden tener datos personales.
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY
+            else HttpLoggingInterceptor.Level.NONE
+
         }
         OkHttpClient.Builder()
             .addInterceptor(registro)

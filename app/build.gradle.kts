@@ -8,6 +8,12 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+// Datos de la llave de firma: viven en keystore.properties (fuera de git), nunca en este archivo.
+val keystoreProperties = Properties().apply {
+    val archivo = rootProject.file("keystore.properties")
+    if (archivo.exists()) archivo.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.example.equipo5cuidados"
     compileSdk {
@@ -36,11 +42,22 @@ android {
         buildConfigField("String", "SQLITECLOUD_API_KEY", "\"$sqliteCloudApiKey\"")
     }
 
+    signingConfigs {
+        create("release") {
+            // En la computadora de un compañero sin la llave, no se firma (pero compila igual).
+            if (keystoreProperties.isNotEmpty()) {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+            if (keystoreProperties.isNotEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
