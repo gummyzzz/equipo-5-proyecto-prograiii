@@ -1,11 +1,13 @@
 package com.example.equipo5cuidados.data.repository
 
 import com.example.equipo5cuidados.data.DatosPersonas
-import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
+import com.example.equipo5cuidados.data.datastore.PreferenciasPersonasRepository
 import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.PersonaEntity
 import com.example.equipo5cuidados.data.remote.GeminiApiService
+import com.example.equipo5cuidados.data.remote.PersonasNubeApiService
+import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.remote.dto.GeminiContent
 import com.example.equipo5cuidados.data.remote.dto.GeminiPart
 import com.example.equipo5cuidados.data.remote.dto.GeminiRequest
@@ -30,13 +32,23 @@ interface PersonasRepository {
     suspend fun eliminarPersona(id: Long)
     suspend fun resumirSemanaParaCita(resumenRegistros: String, personas: List<Persona>): Resultado<String>
     suspend fun explicarTerminoMedico(termino: String): Resultado<String>
+    suspend fun traerDeLaNube(): Resultado<Unit>
 }
 
+/**
+ * Implementación de [PersonasRepository] con Room, DataStore, Gemini y SQLite Cloud.
+ *
+ * @param nubeApi Edge Functions de SQLite Cloud. Las Factory de Personas y Plan lo pasan
+ *   explícito y las pruebas pasan uno falso. Tiene valor por defecto para que quien no use
+ *   la nube (por ejemplo, Hoy) no tenga que cambiar.
+ */
 class PersonasRepositoryImpl(
     private val personaDao: PersonaDao,
-    private val preferenciasPersonas: PreferenciasPersonas,
+    private val preferenciasPersonas: PreferenciasPersonasRepository,
     private val geminiApi: GeminiApiService,
-    private val geminiApiKey: String
+    private val geminiApiKey: String,
+    private val nubeApi: PersonasNubeApiService =
+        RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
 ) : PersonasRepository {
 
     override fun observarPersonas(): Flow<List<Persona>> =
@@ -92,6 +104,32 @@ class PersonasRepositoryImpl(
 
     override suspend fun eliminarPersona(id: Long) {
         personaDao.eliminarPersona(id)
+    }
+
+    /**
+     * Trae las personas y sus contactos de emergencia desde SQLite Cloud y los guarda en Room.
+     *
+     * Es "todo o nada":
+     * 1. Primero descarga las dos listas. Si cualquiera falla, devuelve [Resultado.Error]
+     *    y no toca Room.
+     * 2. Solo si las dos llegaron bien, las guarda juntas con [PersonaDao.guardarDesdeNube]
+     *    (una transacción: REPLACE + CASCADE borraría los contactos si se guardara a medias).
+     */
+    override suspend fun traerDeLaNube(): Resultado<Unit> {
+        val personas = when (val resultado = llamarApi { nubeApi.listarPersonas() }) {
+            is Resultado.Exito -> resultado.datos.data
+            is Resultado.Error -> return resultado
+        }
+        val contactos = when (val resultado = llamarApi { nubeApi.listarContactos() }) {
+            is Resultado.Exito -> resultado.datos.data
+            is Resultado.Error -> return resultado
+        }
+
+        personaDao.guardarDesdeNube(
+            personas = personas.map { it.aEntidad() },
+            contactos = contactos.map { it.aEntidad() }
+        )
+        return Resultado.Exito(Unit)
     }
 
     override suspend fun resumirSemanaParaCita(resumenRegistros: String, personas: List<Persona>): Resultado<String> {

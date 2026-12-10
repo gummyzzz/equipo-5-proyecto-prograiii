@@ -14,7 +14,8 @@ data class MedicamentosUiState(
     val mensajeCima: String? = null,
     val errorCima: String? = null,
     val cacheMedicamentos: List<MedicamentoCacheEntity> = emptyList(),
-    val mensajeSnackbar: String? = null
+    val mensajeSnackbar: String? = null,
+    val cargandoNube: Boolean = false,
 ) {
     val listaVisible: List<HabitoMedicamento>
         get() = if (soloStockBajo) {

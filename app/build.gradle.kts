@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    // Firebase: lee app/google-services.json
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -77,6 +79,12 @@ dependencies {
 
     // Preferencias pequeñas (clave-valor)
     implementation(libs.androidx.datastore.preferences)
+
+    // Firebase Authentication (el BoM fija versiones compatibles entre sí)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    // .await() sobre las Task de Firebase dentro de corrutinas
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
