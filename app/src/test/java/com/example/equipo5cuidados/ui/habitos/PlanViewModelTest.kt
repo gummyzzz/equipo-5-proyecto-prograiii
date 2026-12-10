@@ -285,6 +285,8 @@ class PlanViewModelTest {
 
         override suspend fun explicarTerminoMedico(termino: String): Resultado<String> =
             Resultado.Exito("")
+
+        override suspend fun traerDeLaNube(): Resultado<Unit> = Resultado.Exito(Unit)
     }
 
     private fun TestScope.activarUiState(viewModel: PlanViewModel) {
