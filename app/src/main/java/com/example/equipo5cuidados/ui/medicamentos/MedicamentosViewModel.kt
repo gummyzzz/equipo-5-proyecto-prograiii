@@ -9,9 +9,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.equipo5cuidados.data.DatosMedicamentos
 import com.example.equipo5cuidados.data.MedicamentosCacheRepository
 import com.example.equipo5cuidados.data.MedicamentosCacheRepositoryImpl
+import com.example.equipo5cuidados.data.NubeMedicamentoRepository
+import com.example.equipo5cuidados.data.NubeMedicamentoRepositoryImpl
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.local.dao.MedicamentoGuardadoDao
 import com.example.equipo5cuidados.data.local.entity.MedicamentoGuardadoEntity
+import com.example.equipo5cuidados.data.remote.MedicamentoNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.model.Frecuencia
 import com.example.equipo5cuidados.model.HabitoMedicamento
@@ -30,7 +33,8 @@ import kotlinx.coroutines.launch
 
 class MedicamentosViewModel(
     private val cacheRepository: MedicamentosCacheRepository,
-    private val guardadoDao: MedicamentoGuardadoDao
+    private val guardadoDao: MedicamentoGuardadoDao,
+    private val nubeRepository: NubeMedicamentoRepository? = null
 ) : ViewModel() {
 
     private val _guardadosEnRoom = MutableStateFlow<List<HabitoMedicamento>>(emptyList())
@@ -39,6 +43,7 @@ class MedicamentosViewModel(
     private val _cargandoCima = MutableStateFlow(false)
     private val _mensajeCima = MutableStateFlow<String?>(null)
     private val _errorCima = MutableStateFlow<String?>(null)
+    private val _cargandoNube = MutableStateFlow(false)
     private val _mensajeSnackbar = MutableStateFlow<String?>(null)
 
     init {
@@ -73,6 +78,7 @@ class MedicamentosViewModel(
         val cargandoCima: Boolean,
         val mensajeCima: String?,
         val errorCima: String?,
+        val cargandoNube: Boolean,
         val mensajeSnackbar: String?
     )
 
@@ -83,7 +89,7 @@ class MedicamentosViewModel(
         _cargandoCima,
         _mensajeCima,
         _errorCima,
-        _mensajeSnackbar
+        _cargandoNube
     ) { args ->
         @Suppress("UNCHECKED_CAST")
         EstadoInterno(
@@ -93,8 +99,11 @@ class MedicamentosViewModel(
             cargandoCima = args[3] as Boolean,
             mensajeCima = args[4] as String?,
             errorCima = args[5] as String?,
-            mensajeSnackbar = args[6] as String?
+            cargandoNube = args[6] as Boolean,
+            mensajeSnackbar = _mensajeSnackbar.value
         )
+    }.combine(_mensajeSnackbar) { base, snackbar ->
+        base.copy(mensajeSnackbar = snackbar)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -105,6 +114,7 @@ class MedicamentosViewModel(
             cargandoCima = _cargandoCima.value,
             mensajeCima = _mensajeCima.value,
             errorCima = _errorCima.value,
+            cargandoNube = _cargandoNube.value,
             mensajeSnackbar = _mensajeSnackbar.value
         )
     )
@@ -121,6 +131,7 @@ class MedicamentosViewModel(
             mensajeCima = interno.mensajeCima,
             errorCima = interno.errorCima,
             cacheMedicamentos = cache,
+            cargandoNube = interno.cargandoNube,
             mensajeSnackbar = interno.mensajeSnackbar
         )
     }.stateIn(
@@ -135,6 +146,23 @@ class MedicamentosViewModel(
 
     fun alternarSoloStockBajo() {
         _soloStockBajo.update { !it }
+    }
+
+    fun traerDeLaNube() {
+        if (_cargandoNube.value) return
+        val repo = nubeRepository ?: return
+        viewModelScope.launch {
+            _cargandoNube.value = true
+            when (val res = repo.traerMedicamentosDeLaNube()) {
+                is Resultado.Exito -> {
+                    _mensajeSnackbar.value = "Medicamentos sincronizados desde la nube."
+                }
+                is Resultado.Error -> {
+                    _mensajeSnackbar.value = "No se pudo sincronizar con la nube: ${res.mensaje}. Se conservan tus datos locales."
+                }
+            }
+            _cargandoNube.value = false
+        }
     }
 
     fun buscarEnCima() {
@@ -260,7 +288,12 @@ class MedicamentosViewModel(
                         api = RetrofitClient.cimaApi,
                         dao = db.medicamentoCacheDao()
                     ),
-                    guardadoDao = db.medicamentoGuardadoDao()
+                    guardadoDao = db.medicamentoGuardadoDao(),
+                    nubeRepository = NubeMedicamentoRepositoryImpl(
+                        api = RetrofitClient.servicioNube(MedicamentoNubeApiService::class.java),
+                        cacheDao = db.medicamentoCacheDao(),
+                        guardadoDao = db.medicamentoGuardadoDao()
+                    )
                 )
             }
         }
