@@ -1,7 +1,7 @@
 package com.example.equipo5cuidados.data.repository
 
 import com.example.equipo5cuidados.data.DatosPersonas
-import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
+import com.example.equipo5cuidados.data.datastore.PreferenciasPersonasRepository
 import com.example.equipo5cuidados.data.local.dao.PersonaDao
 import com.example.equipo5cuidados.data.local.entity.ContactoEmergenciaEntity
 import com.example.equipo5cuidados.data.local.entity.PersonaEntity
@@ -44,7 +44,7 @@ interface PersonasRepository {
  */
 class PersonasRepositoryImpl(
     private val personaDao: PersonaDao,
-    private val preferenciasPersonas: PreferenciasPersonas,
+    private val preferenciasPersonas: PreferenciasPersonasRepository,
     private val geminiApi: GeminiApiService,
     private val geminiApiKey: String,
     private val nubeApi: PersonasNubeApiService =

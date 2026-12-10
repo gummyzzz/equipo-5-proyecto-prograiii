@@ -9,13 +9,14 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStorePersonas by preferencesDataStore(name = "preferencias_personas")
 
-class PreferenciasPersonas(private val contexto: Context) {
-    val cuidadorActivoId: Flow<Long?> =
+/** [PreferenciasPersonasRepository] guardado con DataStore Preferences. */
+class PreferenciasPersonas(private val contexto: Context) : PreferenciasPersonasRepository {
+    override val cuidadorActivoId: Flow<Long?> =
         contexto.dataStorePersonas.data.map { preferencias ->
             preferencias[LLAVE_CUIDADOR_ACTIVO_ID]
         }
 
-    suspend fun guardarCuidadorActivo(id: Long) {
+    override suspend fun guardarCuidadorActivo(id: Long) {
         contexto.dataStorePersonas.edit { preferencias ->
             preferencias[LLAVE_CUIDADOR_ACTIVO_ID] = id
         }
