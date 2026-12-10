@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,6 +152,15 @@ fun HoyScreen(
     }
 
     val avisos = remember { SnackbarHostState() }
+    val cargandoNube by viewModel.cargandoNube.collectAsStateWithLifecycle()
+    val mensajeNube by viewModel.mensajeNube.collectAsStateWithLifecycle()
+    // Muestra el resultado de "Traer de la nube" una vez y luego lo borra del ViewModel.
+    mensajeNube?.let { mensaje ->
+        LaunchedEffect(mensaje) {
+            avisos.showSnackbar(mensaje)
+            viewModel.limpiarMensajeNube()
+        }
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(avisos) },
@@ -169,6 +180,18 @@ fun HoyScreen(
                 },
                 actions = {
                     LecturaRecordatorios(eventosVisibles, avisos)
+                    if (cargandoNube) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .size(24.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        TextButton(onClick = viewModel::traerDeLaNube, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Traer de la nube")
+                        }
+                    }
                     TextButton(onClick = { mostrarHistorial = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Historial")
                     }

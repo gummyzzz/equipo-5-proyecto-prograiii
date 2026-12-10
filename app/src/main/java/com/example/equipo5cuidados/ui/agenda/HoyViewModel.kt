@@ -14,6 +14,7 @@ import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.repository.PersonasRepository
 import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
 import com.example.equipo5cuidados.model.*
+import com.example.equipo5cuidados.util.Resultado
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -103,6 +104,41 @@ class HoyViewModel(
     val historial = combine(historialPorFecha, personaHistorial) { dia, persona ->
         dia.copy(personaId = persona, registros = dia.registros.filter { persona == null || it.personaId == persona })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistorialHoyUiState(fechaHistorial.value))
+
+    private val _cargandoNube = MutableStateFlow(false)
+
+    /** true mientras se traen registros de SQLite Cloud (la pantalla muestra un indicador). */
+    val cargandoNube: StateFlow<Boolean> = _cargandoNube.asStateFlow()
+
+    private val _mensajeNube = MutableStateFlow<String?>(null)
+
+    /** Resultado de la última descarga de la nube para mostrar en una Snackbar, o null. */
+    val mensajeNube: StateFlow<String?> = _mensajeNube.asStateFlow()
+
+    /**
+     * Trae los registros de SQLite Cloud y deja el resultado en [mensajeNube].
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     */
+    fun traerDeLaNube() {
+        if (_cargandoNube.value) return
+        // Se marca antes de lanzar la corrutina para que un segundo toque inmediato ya lo vea.
+        _cargandoNube.value = true
+        viewModelScope.launch {
+            try {
+                _mensajeNube.value = when (val resultado = agenda.traerDeLaNube()) {
+                    is Resultado.Exito -> "Se trajeron ${resultado.datos} registros de la nube."
+                    is Resultado.Error -> resultado.mensaje
+                }
+            } finally {
+                _cargandoNube.value = false
+            }
+        }
+    }
+
+    /** Borra [mensajeNube] cuando la pantalla ya lo mostró. */
+    fun limpiarMensajeNube() {
+        _mensajeNube.value = null
+    }
 
     init {
         ejecutar("No se pudieron preparar las personas.", personas::sembrarSiVacio)
