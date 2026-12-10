@@ -105,8 +105,8 @@ class PersonasRepositoryImpl(
         }
         val api = RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
 
-        val resultadoPersonas = llamarApi { api.listarPersonas(apiKey) }
-        val resultadoContactos = llamarApi { api.listarContactos(apiKey) }
+        val resultadoPersonas = llamarApi { api.listarPersonas() }
+        val resultadoContactos = llamarApi { api.listarContactos() }
 
         return when {
             resultadoPersonas is Resultado.Error -> resultadoPersonas
