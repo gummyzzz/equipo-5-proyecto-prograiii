@@ -187,15 +187,24 @@ class PersonasViewModel(
         }
     }
 
+    /**
+     * Trae personas y contactos desde SQLite Cloud y deja el resultado en `mensajeNube`.
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     */
     fun traerDeLaNube() {
+        if (_cargandoNube.value) return
+        // Se marca antes de lanzar la corrutina para que un segundo toque inmediato ya lo vea.
+        _cargandoNube.value = true
+        _mensajeNube.value = null
         viewModelScope.launch {
-            _cargandoNube.value = true
-            _mensajeNube.value = null
-            when (val resultado = repository.traerDeLaNube()) {
-                is Resultado.Exito -> _mensajeNube.value = "Datos sincronizados correctamente desde la nube."
-                is Resultado.Error -> _mensajeNube.value = resultado.mensaje
+            try {
+                when (val resultado = repository.traerDeLaNube()) {
+                    is Resultado.Exito -> _mensajeNube.value = "Datos sincronizados correctamente desde la nube."
+                    is Resultado.Error -> _mensajeNube.value = resultado.mensaje
+                }
+            } finally {
+                _cargandoNube.value = false
             }
-            _cargandoNube.value = false
         }
     }
 
