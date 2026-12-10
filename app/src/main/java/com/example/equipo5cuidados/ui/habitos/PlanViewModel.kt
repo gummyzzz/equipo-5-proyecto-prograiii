@@ -18,6 +18,7 @@ import com.example.equipo5cuidados.data.datastore.PreferenciasPlan
 import com.example.equipo5cuidados.data.datastore.PreferenciasPlanRepository
 import com.example.equipo5cuidados.data.datastore.ProgresoPlanPreferencias
 import com.example.equipo5cuidados.data.local.AppDatabase
+import com.example.equipo5cuidados.data.remote.PersonasNubeApiService
 import com.example.equipo5cuidados.data.remote.PlanNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.repository.PersonasRepository
@@ -429,7 +430,8 @@ class PlanViewModel(
                         db.personaDao(),
                         PreferenciasPersonas(app),
                         RetrofitClient.geminiApi,
-                        BuildConfig.GEMINI_API_KEY
+                        BuildConfig.GEMINI_API_KEY,
+                        RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
                     ),
                     nube = NubePlanRepositoryImpl(
                         RetrofitClient.servicioNube(PlanNubeApiService::class.java),

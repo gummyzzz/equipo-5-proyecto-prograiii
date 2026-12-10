@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
+import com.example.equipo5cuidados.data.remote.PersonasNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.repository.PersonasRepository
 import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
@@ -212,7 +213,8 @@ class PersonasViewModel(
                     personaDao = db.personaDao(),
                     preferenciasPersonas = preferencias,
                     geminiApi = RetrofitClient.geminiApi,
-                    geminiApiKey = BuildConfig.GEMINI_API_KEY
+                    geminiApiKey = BuildConfig.GEMINI_API_KEY,
+                    nubeApi = RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
                 )
                 PersonasViewModel(repository)
             }
