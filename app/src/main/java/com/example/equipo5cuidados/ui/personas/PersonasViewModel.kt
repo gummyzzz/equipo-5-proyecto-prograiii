@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.equipo5cuidados.BuildConfig
 import com.example.equipo5cuidados.data.local.AppDatabase
 import com.example.equipo5cuidados.data.datastore.PreferenciasPersonas
+import com.example.equipo5cuidados.data.remote.PersonasNubeApiService
 import com.example.equipo5cuidados.data.remote.RetrofitClient
 import com.example.equipo5cuidados.data.repository.PersonasRepository
 import com.example.equipo5cuidados.data.repository.PersonasRepositoryImpl
@@ -35,7 +36,9 @@ data class PersonasUiState(
     val personaSeleccionadaParaPin: Persona? = null,
     val mostrarDialogoRegistro: Boolean = false,
     val mostrarDialogoIa: Boolean = false,
-    val tipoIa: TipoIa = TipoIa.RESUMEN
+    val tipoIa: TipoIa = TipoIa.RESUMEN,
+    val cargandoNube: Boolean = false,
+    val mensajeNube: String? = null
 )
 
 class PersonasViewModel(
@@ -57,6 +60,8 @@ class PersonasViewModel(
     private val _mostrarDialogoRegistro = MutableStateFlow(false)
     private val _mostrarDialogoIa = MutableStateFlow(false)
     private val _tipoIa = MutableStateFlow(TipoIa.RESUMEN)
+    private val _cargandoNube = MutableStateFlow(false)
+    private val _mensajeNube = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<PersonasUiState> = combine(
         repository.observarPersonas(),
@@ -69,7 +74,9 @@ class PersonasViewModel(
         _personaSeleccionadaParaPin,
         _mostrarDialogoRegistro,
         _mostrarDialogoIa,
-        _tipoIa
+        _tipoIa,
+        _cargandoNube,
+        _mensajeNube
     ) { flows ->
         @Suppress("UNCHECKED_CAST")
         val personas = flows[0] as List<Persona>
@@ -83,6 +90,8 @@ class PersonasViewModel(
         val mostrarReg = flows[8] as Boolean
         val mostrarIa = flows[9] as Boolean
         val tipoIa = flows[10] as TipoIa
+        val cargandoNube = flows[11] as Boolean
+        val mensajeNube = flows[12] as String?
 
         PersonasUiState(
             personas = personas,
@@ -95,7 +104,9 @@ class PersonasViewModel(
             personaSeleccionadaParaPin = personaSelPin,
             mostrarDialogoRegistro = mostrarReg,
             mostrarDialogoIa = mostrarIa,
-            tipoIa = tipoIa
+            tipoIa = tipoIa,
+            cargandoNube = cargandoNube,
+            mensajeNube = mensajeNube
         )
     }.stateIn(
         scope = viewModelScope,
@@ -176,6 +187,31 @@ class PersonasViewModel(
         }
     }
 
+    /**
+     * Trae personas y contactos desde SQLite Cloud y deja el resultado en `mensajeNube`.
+     * Si ya hay una descarga en curso, no hace nada (evita llamadas dobles).
+     */
+    fun traerDeLaNube() {
+        if (_cargandoNube.value) return
+        // Se marca antes de lanzar la corrutina para que un segundo toque inmediato ya lo vea.
+        _cargandoNube.value = true
+        _mensajeNube.value = null
+        viewModelScope.launch {
+            try {
+                when (val resultado = repository.traerDeLaNube()) {
+                    is Resultado.Exito -> _mensajeNube.value = "Datos sincronizados correctamente desde la nube."
+                    is Resultado.Error -> _mensajeNube.value = resultado.mensaje
+                }
+            } finally {
+                _cargandoNube.value = false
+            }
+        }
+    }
+
+    fun limpiarMensajeNube() {
+        _mensajeNube.value = null
+    }
+
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -186,7 +222,8 @@ class PersonasViewModel(
                     personaDao = db.personaDao(),
                     preferenciasPersonas = preferencias,
                     geminiApi = RetrofitClient.geminiApi,
-                    geminiApiKey = BuildConfig.GEMINI_API_KEY
+                    geminiApiKey = BuildConfig.GEMINI_API_KEY,
+                    nubeApi = RetrofitClient.servicioNube(PersonasNubeApiService::class.java)
                 )
                 PersonasViewModel(repository)
             }
