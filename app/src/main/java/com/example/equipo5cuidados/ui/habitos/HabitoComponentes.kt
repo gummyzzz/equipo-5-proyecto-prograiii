@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
@@ -542,7 +543,7 @@ fun InterruptorActivo(activo: Boolean, onAlternar: () -> Unit) {
 }
 
 /**
- * Diálogo de ayuda que explica cómo funciona la pantalla Plan y la diferencia con Hoy.
+ * Diálogo de ayuda que explica Plan: hábitos, recomendaciones y nube.
  */
 @Composable
 fun AyudaPlanDialog(onCerrar: () -> Unit) {
@@ -550,13 +551,25 @@ fun AyudaPlanDialog(onCerrar: () -> Unit) {
         onDismissRequest = onCerrar,
         title = { Text("¿Cómo funciona Plan?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("• Aquí organizas los hábitos de cada persona cuidada (rutinas, mediciones y seguimientos).")
-                Text("• Los hábitos de tipo Medición son para registrar manualmente valores obtenidos con tus propios instrumentos (como tensiómetro o termómetro); la app no realiza mediciones automáticas.")
-                Text("• El icono de información arriba a la derecha te permite abrir esta guía en cualquier momento.")
-                Text("• Para anotar valores diarios (como la presión o el ánimo), usa la pestaña Hoy.")
-                Text("• Toca cualquier tarjeta para ver sus detalles o eliminarla, y usa «Activo» para pausar un hábito sin borrarlo.")
-                Text("• En Recomendaciones puedes buscar temas sin internet, guardarlos para después y agregarlos al plan.")
+            // verticalScroll: en pantallas chicas o con letra grande el texto no se corta.
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Mis hábitos", style = MaterialTheme.typography.titleSmall)
+                Text("• Aquí organizas los hábitos de la persona cuidada: rutinas, mediciones y seguimientos.")
+                Text("• Toca Nuevo hábito para crear uno. Toca una tarjeta para ver sus detalles.")
+                Text("• Usa «Activo» para pausar un hábito sin borrarlo.")
+                Text("• Desliza una tarjeta hacia la izquierda para eliminarla. Si te equivocaste, toca Deshacer.")
+                Text("• Las mediciones (presión, temperatura) las anotas tú con tus instrumentos; la app no mide sola. Los valores del día se registran en Hoy.")
+
+                Text("Recomendaciones", style = MaterialTheme.typography.titleSmall)
+                Text("• Busca temas de salud aunque no tengas internet. Guárdalos o agrégalos a tu plan.")
+                Text("• Filtra entre Todas, Guardadas y Sin leer.")
+
+                Text("Nube", style = MaterialTheme.typography.titleSmall)
+                Text("• Todo se guarda primero en el teléfono, y cada cambio se intenta copiar a la nube en ese momento. Si no hay internet, verás un aviso y el cambio queda solo en el teléfono.")
+                Text("• «Traer de la nube» recupera tus hábitos, por ejemplo en otro teléfono.")
             }
         },
         confirmButton = {
