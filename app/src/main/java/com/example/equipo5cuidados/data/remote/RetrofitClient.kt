@@ -6,7 +6,6 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
-import com.example.equipo5cuidados.BuildConfig
 
 /**
  * Punto único para crear los servicios de Retrofit de todas las áreas.
@@ -49,11 +48,12 @@ object RetrofitClient {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
 
-    /** Crea un [Retrofit] con la [urlBase] dada (Edge Functions de SQLite Cloud). */
-    fun <T> servicioNube(clase: Class<T>): T = crearRetrofit(BuildConfig.SQLITECLOUD_URL).create(clase)
-
-    // Aquí cada área agrega su servicio `by lazy`.
-    /** Cliente HTTP específico para SQLite Cloud: incluye autenticación Bearer en los encabezados (añadido después del interceptor de registro para no filtrar la clave en Logcat). */
+    /**
+     * Cliente HTTP para SQLite Cloud: copia de [clienteHttp] que agrega el encabezado
+     * `Authorization: Bearer …` con la clave de `BuildConfig`.
+     *
+     * El interceptor se agrega después del de registro, así la clave no aparece en Logcat.
+     */
     private val clienteNube: OkHttpClient by lazy {
         clienteHttp.newBuilder()
             .addInterceptor { chain ->
