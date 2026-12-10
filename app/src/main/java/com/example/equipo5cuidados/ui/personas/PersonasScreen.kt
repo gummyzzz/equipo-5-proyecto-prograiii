@@ -22,11 +22,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.equipo5cuidados.model.*
 
+/**
+ * Pantalla de gestión de personas (personas cuidadas y cuidadores).
+ *
+ * @param modifier Modificador para la pantalla.
+ * @param viewModel ViewModel de la pantalla.
+ * @param correoUsuario Correo de la cuenta con sesión abierta.
+ * @param onCerrarSesion Acción para cerrar sesión.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonasScreen(
     modifier: Modifier = Modifier,
-    viewModel: PersonasViewModel = viewModel(factory = PersonasViewModel.Factory)
+    viewModel: PersonasViewModel = viewModel(factory = PersonasViewModel.Factory),
+    correoUsuario: String = "",
+    onCerrarSesion: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var pestanaSeleccionada by remember { mutableIntStateOf(0) }
@@ -97,6 +107,30 @@ fun PersonasScreen(
                         onClick = { pestanaSeleccionada = index },
                         text = { Text(text = titulo) }
                     )
+                }
+            }
+
+            if (correoUsuario.isNotBlank()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Cuenta: $correoUsuario",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedButton(onClick = onCerrarSesion) {
+                            Text(text = "Cerrar sesión")
+                        }
+                    }
                 }
             }
 

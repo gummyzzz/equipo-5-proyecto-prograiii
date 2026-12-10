@@ -96,8 +96,11 @@ fun Equipo5cuidadosApp(correoUsuario: String = "", onCerrarSesion: () -> Unit = 
             AppDestinations.HOY -> HoyScreen(modifier)
             AppDestinations.PLAN -> PlanScreen(modifier)
             AppDestinations.MEDICAMENTOS -> MedicamentosScreen(modifier)
-            // TODO (Ana, sección 9): pasar correoUsuario y onCerrarSesion a PersonasScreen
-            AppDestinations.PERSONAS -> PersonasScreen(modifier)
+            AppDestinations.PERSONAS -> PersonasScreen(
+                modifier = modifier,
+                correoUsuario = correoUsuario,
+                onCerrarSesion = onCerrarSesion
+            )
         }
     }
 }
