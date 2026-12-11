@@ -24,8 +24,8 @@ android {
         applicationId = "com.example.equipo5cuidados"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -56,6 +56,12 @@ android {
 
     buildTypes {
         release {
+            // R8 completo: reduce, optimiza y ofusca todo el código. Sin packageScope: optimizar
+            // solo algunos paquetes rompía la app (IllegalAccessError en kotlin.sequences).
+            // Las reglas de R8 están en src/main/keepRules/rules.keep.
+            optimization {
+                enable = true
+            }
             if (keystoreProperties.isNotEmpty()) {
                 signingConfig = signingConfigs.getByName("release")
             }

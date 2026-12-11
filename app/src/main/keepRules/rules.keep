@@ -14,3 +14,15 @@
 # Gson lee los DTO por reflexión: R8 no debe renombrar ni borrar sus campos.
 -keep class com.example.equipo5cuidados.data.remote.dto.** { *; }
 -keepattributes Signature, *Annotation*
+
+# Conserva la relación entre clases internas y su clase de afuera (por ejemplo, RespuestaNube<T>):
+# Gson la necesita para leer los tipos genéricos de las clases anidadas.
+-keepattributes InnerClasses, EnclosingMethod
+
+# Retrofit y Gson crean subclases anónimas de TypeToken para recordar el tipo genérico
+# (List<HabitoNubeDto>, RespuestaNube<...>). Si R8 las quita, Gson no sabe qué tipo leer.
+-keep class * extends com.google.gson.reflect.TypeToken
+
+# La clase TypeToken en sí debe existir con su firma genérica; R8 puede renombrarla
+# o quitarla solo si nadie la usa (allowobfuscation, allowshrinking).
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
